@@ -345,8 +345,8 @@ public class NetworkBrowser {
                 || n.endsWith(".ac3") || n.endsWith(".dts") || n.endsWith(".dtshd") || n.endsWith(".thd")
                 || n.endsWith(".truehd") || n.endsWith(".mka") || n.endsWith(".aac") || n.endsWith(".wma")
                 || n.endsWith(".alac") || n.endsWith(".aiff") || n.endsWith(".mp2") || n.endsWith(".mpa")
-                || lower.endsWith(".srt") || lower.endsWith(".ass")
-                || lower.endsWith(".ssa") || lower.endsWith(".vtt");
+                || n.endsWith(".srt") || n.endsWith(".ass")
+                || n.endsWith(".ssa") || n.endsWith(".vtt");
     }
 
     public static List<NetItem> getSavedServers(Context context) {
