@@ -139,17 +139,218 @@ public class ExternalAudioHelper {
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(label).setDisplayTitle(label).build())
                 .build();
 
-        androidx.media3.extractor.DefaultExtractorsFactory audioExtractors =
+        androidx.media3.extractor.DefaultExtractorsFactory baseExtractors =
                 new androidx.media3.extractor.DefaultExtractorsFactory()
                         .setConstantBitrateSeekingEnabled(true);
+
+        androidx.media3.extractor.ExtractorsFactory audioExtractors = new androidx.media3.extractor.ExtractorsFactory() {
+            @Override
+            public androidx.media3.extractor.Extractor[] createExtractors() {
+                return wrapExtractors(baseExtractors.createExtractors());
+            }
+
+            @Override
+            public androidx.media3.extractor.Extractor[] createExtractors(Uri uri, java.util.Map<String, List<String>> responseHeaders) {
+                return wrapExtractors(baseExtractors.createExtractors(uri, responseHeaders));
+            }
+
+            private androidx.media3.extractor.Extractor[] wrapExtractors(androidx.media3.extractor.Extractor[] raw) {
+                androidx.media3.extractor.Extractor[] wrapped = new androidx.media3.extractor.Extractor[raw.length];
+                for (int i = 0; i < raw.length; i++) {
+                    wrapped[i] = new SeekableAudioExtractor(raw[i]);
+                }
+                return wrapped;
+            }
+        };
 
         MediaSource audioSource = new DefaultMediaSourceFactory(context, audioExtractors)
                 .setDataSourceFactory(routingFactory)
                 .createMediaSource(audioItem);
 
         return new MergingMediaSource(videoSource, audioSource);
-     }
-    
+
+        private static final class SeekableAudioExtractor implements androidx.media3.extractor.Extractor {
+        private final androidx.media3.extractor.Extractor delegate;
+        private androidx.media3.extractor.ExtractorOutput delegateOutput;
+        private androidx.media3.extractor.SeekMap pendingUnseekableMap;
+        private boolean seekMapPublished = false;
+        private boolean syntheticSeekMap = false;
+        private long fileLength = C.LENGTH_UNSET;
+        private long firstFrameBytePos = -1L;
+        private long lastReadStartPos = 0L;
+        private long firstTimeUs = C.TIME_UNSET;
+        private long accumBytes = 0L;
+        private int frameCount = 0;
+        private int constantFrameSize = -1;
+        private int measuredBitrate = 0;
+        private boolean resetTimestampBase = false;
+        private long targetSeekTimeUs = 0L;
+        private long timestampOffsetUs = 0L;
+
+        SeekableAudioExtractor(androidx.media3.extractor.Extractor delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override
+        public boolean sniff(androidx.media3.extractor.ExtractorInput input) throws java.io.IOException {
+            return delegate.sniff(input);
+        }
+
+        @Override
+        public void init(androidx.media3.extractor.ExtractorOutput output) {
+            this.delegateOutput = output;
+            delegate.init(new androidx.media3.extractor.ExtractorOutput() {
+                @Override
+                public androidx.media3.extractor.TrackOutput track(int id, int type) {
+                    final androidx.media3.extractor.TrackOutput base = output.track(id, type);
+                    if (type != C.TRACK_TYPE_AUDIO) {
+                        return base;
+                    }
+                    return new androidx.media3.extractor.TrackOutput() {
+                        @Override
+                        public void format(androidx.media3.common.Format format) {
+                            base.format(format);
+                        }
+
+                        @Override
+                        public int sampleData(androidx.media3.common.DataReader input, int length, boolean allowEndOfInput, int sampleDataPart) throws java.io.IOException {
+                            return base.sampleData(input, length, allowEndOfInput, sampleDataPart);
+                        }
+
+                        @Override
+                        public void sampleData(androidx.media3.common.util.ParsableByteArray data, int length, int sampleDataPart) {
+                            base.sampleData(data, length, sampleDataPart);
+                        }
+
+                        @Override
+                        public void sampleMetadata(long timeUs, int flags, int size, int offset, CryptoData cryptoData) {
+                            if (!seekMapPublished && pendingUnseekableMap != null && size > 0) {
+                                if (firstTimeUs == C.TIME_UNSET) {
+                                    firstTimeUs = timeUs;
+                                    firstFrameBytePos = Math.max(0L, lastReadStartPos);
+                                    accumBytes = size;
+                                    constantFrameSize = size;
+                                    frameCount = 1;
+                                } else {
+                                    long deltaUs = timeUs - firstTimeUs;
+                                    if (frameCount >= 8 && deltaUs > 0) {
+                                        measuredBitrate = (int) ((accumBytes * 8L * 1_000_000L) / deltaUs);
+                                        if (measuredBitrate > 0) {
+                                            publishSyntheticSeekMap();
+                                        }
+                                    } else {
+                                        if (constantFrameSize != size) {
+                                            constantFrameSize = 0;
+                                        }
+                                        accumBytes += size;
+                                        frameCount++;
+                                    }
+                                }
+                            }
+                            long outTimeUs = timeUs;
+                            if (syntheticSeekMap) {
+                                if (resetTimestampBase) {
+                                    timestampOffsetUs = targetSeekTimeUs - timeUs;
+                                    resetTimestampBase = false;
+                                }
+                                outTimeUs = Math.max(0L, timeUs + timestampOffsetUs);
+                            }
+                            base.sampleMetadata(outTimeUs, flags, size, offset, cryptoData);
+                        }
+                    };
+                }
+
+                @Override
+                public void endTracks() {
+                    output.endTracks();
+                }
+
+                @Override
+                public void seekMap(androidx.media3.extractor.SeekMap seekMap) {
+                    if (seekMap.isSeekable()) {
+                        seekMapPublished = true;
+                        syntheticSeekMap = false;
+                        output.seekMap(seekMap);
+                    } else {
+                        pendingUnseekableMap = seekMap;
+                    }
+                }
+            });
+        }
+
+        private void publishSyntheticSeekMap() {
+            seekMapPublished = true;
+            syntheticSeekMap = true;
+            final long startByte = Math.max(0L, firstFrameBytePos);
+            final int bps = measuredBitrate;
+            final int align = constantFrameSize > 0 ? constantFrameSize : 0;
+            final long dataLen = fileLength > startByte ? (fileLength - startByte) : -1L;
+            final long durationUs = dataLen > 0 ? (dataLen * 8L * 1_000_000L) / bps : C.TIME_UNSET;
+            delegateOutput.seekMap(new androidx.media3.extractor.SeekMap() {
+                @Override
+                public boolean isSeekable() {
+                    return true;
+                }
+
+                @Override
+                public long getDurationUs() {
+                    return durationUs;
+                }
+
+                @Override
+                public SeekPoints getSeekPoints(long timeUs) {
+                    long clampedUs = Math.max(0L, timeUs);
+                    if (durationUs != C.TIME_UNSET && clampedUs > durationUs) {
+                        clampedUs = durationUs;
+                    }
+                    long offsetBytes = (clampedUs * bps) / (8L * 1_000_000L);
+                    if (align > 0) {
+                        offsetBytes = (offsetBytes / align) * align;
+                    }
+                    if (dataLen > 0 && offsetBytes > Math.max(0L, dataLen - align)) {
+                        offsetBytes = Math.max(0L, dataLen - align);
+                    }
+                    long bytePos = startByte + offsetBytes;
+                    long pointTimeUs = (offsetBytes * 8L * 1_000_000L) / bps;
+                    return new SeekPoints(new androidx.media3.extractor.SeekPoint(pointTimeUs, bytePos));
+                }
+            });
+        }
+
+        @Override
+        public int read(androidx.media3.extractor.ExtractorInput input, androidx.media3.extractor.PositionHolder seekPosition) throws java.io.IOException {
+            if (fileLength == C.LENGTH_UNSET) {
+                fileLength = input.getLength();
+            }
+            lastReadStartPos = input.getPosition();
+            int res = delegate.read(input, seekPosition);
+            if (res == RESULT_END_OF_INPUT && !seekMapPublished && pendingUnseekableMap != null) {
+                if (frameCount >= 2 && accumBytes > 0 && measuredBitrate > 0) {
+                    publishSyntheticSeekMap();
+                } else {
+                    seekMapPublished = true;
+                    delegateOutput.seekMap(pendingUnseekableMap);
+                }
+            }
+            return res;
+        }
+
+        @Override
+        public void seek(long position, long timeUs) {
+            if (syntheticSeekMap && measuredBitrate > 0) {
+                long offsetBytes = Math.max(0L, position - Math.max(0L, firstFrameBytePos));
+                targetSeekTimeUs = (offsetBytes * 8L * 1_000_000L) / measuredBitrate;
+                resetTimestampBase = true;
+            }
+            delegate.seek(position, timeUs);
+        }
+
+        @Override
+        public void release() {
+            delegate.release();
+        }
+    }
+        
      public static MediaItem.SubtitleConfiguration buildSubtitleConfig(Uri subtitleUri) {
          String label = subtitleUri.getLastPathSegment();
          if (label == null || label.isEmpty()) label = "External Subtitle";
