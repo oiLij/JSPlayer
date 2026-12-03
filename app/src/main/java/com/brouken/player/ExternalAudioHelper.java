@@ -132,17 +132,42 @@ public class ExternalAudioHelper {
                 .createMediaSource(videoItem);
 
         String label = externalAudioUri.getLastPathSegment();
-        if (label == null || label.isEmpty()) label = "External Audio";
-        MediaItem audioItem = new MediaItem.Builder()
-                .setUri(externalAudioUri)
-                .setMediaMetadata(new MediaMetadata.Builder().setTitle(label).setDisplayTitle(label).build())
-                .build();
+     if (label == null || label.isEmpty()) label = "External Audio";
+     String lower = label.toLowerCase(Locale.US);
+     MediaItem.Builder audioItemBuilder = new MediaItem.Builder()
+             .setUri(externalAudioUri)
+             .setMediaMetadata(new MediaMetadata.Builder().setTitle(label).setDisplayTitle(label).build());
+     if (lower.endsWith(".eac3") || lower.endsWith(".ec3")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_E_AC3);
+     } else if (lower.endsWith(".ac3")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AC3);
+     } else if (lower.endsWith(".aac")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC);
+     } else if (lower.endsWith(".mka") || lower.endsWith(".mkv")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MATROSKA);
+     } else if (lower.endsWith(".dts") || lower.endsWith(".dtshd")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_DTS);
+     } else if (lower.endsWith(".flac")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_FLAC);
+     } else if (lower.endsWith(".mp3")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG);
+     } else if (lower.endsWith(".m4a")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MP4);
+     } else if (lower.endsWith(".opus")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OPUS);
+     } else if (lower.endsWith(".ogg")) {
+         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OGG);
+     }
 
-        MediaSource audioSource = new DefaultMediaSourceFactory(context, extractorsFactory)
-                .setDataSourceFactory(routingFactory)
-                .createMediaSource(audioItem);
+     androidx.media3.extractor.DefaultExtractorsFactory audioExtractors =
+             new androidx.media3.extractor.DefaultExtractorsFactory()
+                     .setConstantBitrateSeekingEnabled(true);
 
-        return new MergingMediaSource(videoSource, audioSource);
+     MediaSource audioSource = new DefaultMediaSourceFactory(context, audioExtractors)
+             .setDataSourceFactory(routingFactory)
+             .createMediaSource(audioItemBuilder.build());
+
+     return new MergingMediaSource(videoSource, audioSource);
     }
 
     public static boolean selectLastAudioTrack(ExoPlayer player, DefaultTrackSelector trackSelector) {
