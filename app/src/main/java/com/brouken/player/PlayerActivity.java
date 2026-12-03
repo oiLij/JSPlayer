@@ -862,8 +862,37 @@ public class PlayerActivity extends Activity {
         buttonSubExtra.setTypeface(Typeface.DEFAULT_BOLD);
         buttonSubExtra.setFocusable(true);
         buttonSubExtra.setClickable(true);
-        buttonSubExtra.setText("Sub+");
-        buttonSubExtra.setOnClickListener(v -> showSubtitleSourceDialog());
+        buttonSubExtra.setText("More");
+        buttonSubExtra.setOnClickListener(v -> {
+            final boolean wasPlaying = player != null && player.isPlaying();
+            String[] menuItems = new String[]{
+                    externalAudioUri != null ? "External Audio (Attached)" : "External Audio",
+                    externalSubtitleUri != null ? "External Subtitle (Attached)" : "External Subtitle",
+                    "Subtitle Style & Position",
+                    "Chapters"
+            };
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Player Options")
+                    .setItems(menuItems, (d, which) -> {
+                        if (which == 0) {
+                            buttonAudioExtra.performClick();
+                        } else if (which == 1) {
+                            if (wasPlaying && player != null) player.pause();
+                            ExternalAudioHelper.showSubtitleSourceDialog(this, externalSubtitleUri != null, new ExternalAudioHelper.AudioSelectedCallback() {
+                                public void onAudioSelected(Uri u) { applyExternalSubtitle(u); }
+                                public void onAudioCleared() { applyExternalSubtitle(null); }
+                                public void onDialogClosedWithoutSelection() {
+                                    if (wasPlaying && player != null) player.play();
+                                }
+                            });
+                        } else if (which == 2) {
+                            SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this));
+                        } else if (which == 3) {
+                            showChaptersDialog();
+                        }
+                    })
+                    .show();
+        });
 
         TextView buttonChapters = new TextView(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
         buttonChapters.setId(View.generateViewId());
@@ -898,9 +927,7 @@ public class PlayerActivity extends Activity {
         controls.addView(exoSubtitle);
         controls.addView(buttonPassthrough);
         controls.addView(buttonSync);
-        controls.addView(buttonAudioExtra);
         controls.addView(buttonSubExtra);
-        controls.addView(buttonChapters);
         controls.addView(buttonAspectRatio);
         if (Utils.isPiPSupported(this) && buttonPiP != null) {
             controls.addView(buttonPiP);
@@ -1516,6 +1543,15 @@ public class PlayerActivity extends Activity {
                 applyExternalAudio(data.getData());
                 return;
             }
+            if (requestCode == ExternalAudioHelper.REQUEST_PICK_SUBTITLE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri subUri = data.getData();
+            try {
+                 getContentResolver().takePersistableUriPermission(subUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            applyExternalSubtitle(subUri);
+            return;
+         }
         }
 
         // Init here because onStart won't follow when app was only paused when file chooser was shown
@@ -1635,6 +1671,37 @@ public class PlayerActivity extends Activity {
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
                 androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
+                 @Override
+                 protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
+                     if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
+                         return AudioFormat.NOT_SET;
+                     }
+                     return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
+                 }
+
+                 @Override
+                 public void queueInput(java.nio.ByteBuffer inputBuffer) {
+                     int inCh = inputAudioFormat.channelCount;
+                     int frames = inputBuffer.remaining() / (inCh * 2);
+                     if (frames == 0) return;
+                     java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
+                     for (int i = 0; i < frames; i++) {
+                         int fl = inputBuffer.getShort();
+                         int fr = inputBuffer.getShort();
+                         int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
+                         for (int c = 3; c < inCh; c++) {
+                             inputBuffer.getShort();
+                         }
+                         int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
+                         int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
+                         out.putShort((short) l);
+                         out.putShort((short) r);
+                     }
+                     out.flip();
+                 }
+             };
+
+             androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
                  @Override
                  protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
                      if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
@@ -1808,6 +1875,32 @@ public class PlayerActivity extends Activity {
             ArrayList<String> playlistTitles = getIntent() != null ? getIntent().getStringArrayListExtra("playlist_titles") : null;
             int playlistIndex = getIntent() != null ? getIntent().getIntExtra("playlist_index", 0) : 0;
 
+            audioPrefRestoredForCurrentItem = false;
+             if (externalAudioUri != null && externalAudioForMediaUri != null
+                     && mPrefs.mediaUri != null && !externalAudioForMediaUri.equals(mPrefs.mediaUri)) {
+                 externalAudioUri = null;
+                 externalAudioForMediaUri = null;
+                 selectExternalAudioPending = false;
+             }
+             if (externalSubtitleUri != null && externalSubtitleForMediaUri != null
+                     && mPrefs.mediaUri != null && !externalSubtitleForMediaUri.equals(mPrefs.mediaUri)) {
+                 externalSubtitleUri = null;
+                 externalSubtitleForMediaUri = null;
+             }
+             if (externalAudioUri == null && mPrefs.mediaUri != null && !isAudioUri(mPrefs.mediaUri)) {
+                 String savedExt = getSharedPreferences("jsplayer_video_audio", MODE_PRIVATE)
+                         .getString("ext_" + mPrefs.mediaUri.toString(), "");
+                 if (!savedExt.isEmpty()) {
+                     externalAudioUri = Uri.parse(savedExt);
+                     externalAudioForMediaUri = mPrefs.mediaUri;
+                     selectExternalAudioPending = true;
+                 }
+             }
+             if (externalSubtitleUri != null) {
+                 mediaItemBuilder.setSubtitleConfigurations(
+                         java.util.Collections.singletonList(ExternalAudioHelper.buildSubtitleConfig(externalSubtitleUri)));
+             }
+            
             if (playlistUrls != null && playlistUrls.size() > 1) {
                 androidx.media3.datasource.DataSource.Factory routingFactory = () -> new ExternalAudioHelper.RoutingDataSource(this);
                 DefaultMediaSourceFactory playlistSourceFactory = new DefaultMediaSourceFactory(this, extractorsFactory)
@@ -2084,52 +2177,52 @@ public class PlayerActivity extends Activity {
         }
 
         private long lastWatchdogPos = -1L;
-     private int stallTicks = 0;
-     private int bufferingTicks = 0;
-     private final Runnable frameStallWatchdog = new Runnable() {
-         @Override
-         public void run() {
-             if (player != null && haveMedia && !isResumeDialogOpen && player.getPlayWhenReady()) {
-                 int st = player.getPlaybackState();
-                 long cur = player.getCurrentPosition();
-                 if (st == Player.STATE_READY) {
-                     bufferingTicks = 0;
-                     if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
-                         stallTicks++;
-                         if (stallTicks >= 2) {
-                             stallTicks = 0;
-                             lastWatchdogPos = -1L;
-                             player.pause();
-                             player.seekTo(cur);
-                             player.play();
-                         }
-                     } else {
-                         stallTicks = 0;
-                         lastWatchdogPos = cur;
-                     }
-                 } else if (st == Player.STATE_BUFFERING) {
-                     stallTicks = 0;
-                     bufferingTicks++;
-                     if (bufferingTicks >= 3) {
-                         bufferingTicks = 0;
-                         player.seekTo(cur);
-                         player.play();
-                     }
-                 } else {
-                     stallTicks = 0;
-                     bufferingTicks = 0;
-                     lastWatchdogPos = -1L;
-                 }
-             } else {
-                 stallTicks = 0;
-                 bufferingTicks = 0;
-                 lastWatchdogPos = -1L;
-             }
-             if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
-                 skipHandler.postDelayed(this, 1500);
-             }
-         }
-     };
+        private int stallTicks = 0;
+        private int bufferingTicks = 0;
+        private final Runnable frameStallWatchdog = new Runnable() {
+             @Override
+               public void run() {
+                   if (player != null && haveMedia && !isResumeDialogOpen && player.getPlayWhenReady()) {
+                       int st = player.getPlaybackState();
+                       long cur = player.getCurrentPosition();
+                       if (st == Player.STATE_READY) {
+                           bufferingTicks = 0;
+                           if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
+                               stallTicks++;
+                               if (stallTicks >= 2) {
+                                   stallTicks = 0;
+                                   lastWatchdogPos = -1L;
+                                   player.pause();
+                                   player.seekTo(cur);
+                                   player.play();
+                               }
+                           } else {
+                               stallTicks = 0;
+                               lastWatchdogPos = cur;
+                           }
+                       } else if (st == Player.STATE_BUFFERING) {
+                           stallTicks = 0;
+                           bufferingTicks++;
+                           if (bufferingTicks >= 3) {
+                               bufferingTicks = 0;
+                               player.seekTo(cur);
+                               player.play();
+                           }
+                       } else {
+                           stallTicks = 0;
+                           bufferingTicks = 0;
+                           lastWatchdogPos = -1L;
+                       }
+                   } else {
+                       stallTicks = 0;
+                       bufferingTicks = 0;
+                       lastWatchdogPos = -1L;
+                   }
+                   if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
+                       skipHandler.postDelayed(this, 1500);
+                   }
+               }
+           };
         
         @SuppressLint("SourceLockedOrientationActivity")
         @Override
@@ -2238,11 +2331,13 @@ public class PlayerActivity extends Activity {
                     }
                     if (!apiAccess && externalAudioUri == null) {
                         setSelectedTracks(mPrefs.subtitleTrackId, mPrefs.audioTrackId);
+                        restoreVideoAudioTrackSelection();
                     }
                     if (selectExternalAudioPending || externalAudioUri != null) {
                         selectExternalAudioPending = false;
                         ExternalAudioHelper.selectLastAudioTrack(player, trackSelector);
                     }
+                    saveVideoAudioPreference();                
                 }
             } else if (state == Player.STATE_ENDED) {
                 playbackFinished = true;
