@@ -1671,80 +1671,56 @@ public class PlayerActivity extends Activity {
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
                 androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
-                 @Override
-                 protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
-                     if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
-                         return AudioFormat.NOT_SET;
-                     }
-                     return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
-                 }
+                    @Override
+                    protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
+                        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
+                            return AudioFormat.NOT_SET;
+                        }
+                        return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
+                    }
 
-                 @Override
-                 public void queueInput(java.nio.ByteBuffer inputBuffer) {
-                     int inCh = inputAudioFormat.channelCount;
-                     int frames = inputBuffer.remaining() / (inCh * 2);
-                     if (frames == 0) return;
-                     java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
-                     for (int i = 0; i < frames; i++) {
-                         int fl = inputBuffer.getShort();
-                         int fr = inputBuffer.getShort();
-                         int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
-                         for (int c = 3; c < inCh; c++) {
-                             inputBuffer.getShort();
-                         }
-                         int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
-                         int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
-                         out.putShort((short) l);
-                         out.putShort((short) r);
-                     }
-                     out.flip();
-                 }
-             };
+                    @Override
+                    public void queueInput(java.nio.ByteBuffer inputBuffer) {
+                        int inCh = inputAudioFormat.channelCount;
+                        int frames = inputBuffer.remaining() / (inCh * 2);
+                        if (frames == 0) return;
+                        java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
+                        for (int i = 0; i < frames; i++) {
+                            int fl = inputBuffer.getShort();
+                            int fr = inputBuffer.getShort();
+                            int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
+                            for (int c = 3; c < inCh; c++) {
+                                inputBuffer.getShort();
+                            }
+                            int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
+                            int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
+                            out.putShort((short) l);
+                            out.putShort((short) r);
+                        }
+                        out.flip();
+                    }
+                };
 
-             androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
-                 @Override
-                 protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
-                     if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
-                         return AudioFormat.NOT_SET;
-                     }
-                     return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
-                 }
+                AudioSink baseSink = passthroughEnabled
+                        ? super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                        : new DefaultAudioSink.Builder(context)
+                                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                                .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain(stereoDownmix))
+                                .setEnableFloatOutput(enableFloatOutput)
+                                .setEnableAudioTrackPlaybackParams(false)
+                                .build();
 
-                 @Override
-                 public void queueInput(java.nio.ByteBuffer inputBuffer) {
-                     int inCh = inputAudioFormat.channelCount;
-                     int frames = inputBuffer.remaining() / (inCh * 2);
-                     if (frames == 0) return;
-                     java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
-                     for (int i = 0; i < frames; i++) {
-                         int fl = inputBuffer.getShort();
-                         int fr = inputBuffer.getShort();
-                         int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
-                         for (int c = 3; c < inCh; c++) {
-                             inputBuffer.getShort();
-                         }
-                         int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
-                         int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
-                         out.putShort((short) l);
-                         out.putShort((short) r);
-                     }
-                     out.flip();
-                 }
-             };
-
-             AudioSink baseSink = passthroughEnabled
-                     ? super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
-                     : new DefaultAudioSink.Builder(context)
-                             .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                             .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain(stereoDownmix))
-                             .setEnableFloatOutput(enableFloatOutput)
-                             .setEnableAudioTrackPlaybackParams(false)
-                             .build();
-             return new DelayAudioSink(baseSink);
-         }
-     }.setExtensionRendererMode(passthroughEnabled
-             ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-             : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+                return new ForwardingAudioSink(baseSink) {
+                    @Override
+                    public long getCurrentPositionUs(boolean sourceEnded) {
+                        long pos = super.getCurrentPositionUs(sourceEnded);
+                        return pos == AudioSink.CURRENT_POSITION_NOT_SET ? pos : Math.max(0L, pos - (audioDelayMs * 1000L));
+                    }
+                };
+            }
+        }.setExtensionRendererMode(passthroughEnabled
+                ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
 
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this, extractorsFactory)
                 .setSubtitleParserFactory(subtitleParserFactory);
