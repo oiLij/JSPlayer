@@ -36,6 +36,8 @@ import java.util.Map;
 
 public class ExternalAudioHelper {
     public static final int REQUEST_PICK_AUDIO = 9914;
+    public static final int REQUEST_PICK_AUDIO = 9914;
+    public static final int REQUEST_PICK_SUBTITLE = 9915;
 
     public interface AudioSelectedCallback {
         void onAudioSelected(Uri audioUri);
