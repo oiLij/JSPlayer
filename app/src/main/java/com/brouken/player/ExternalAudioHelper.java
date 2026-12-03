@@ -134,43 +134,60 @@ public class ExternalAudioHelper {
                 .createMediaSource(videoItem);
 
         String label = externalAudioUri.getLastPathSegment();
-     if (label == null || label.isEmpty()) label = "External Audio";
-     String lower = label.toLowerCase(Locale.US);
-     MediaItem.Builder audioItemBuilder = new MediaItem.Builder()
-             .setUri(externalAudioUri)
-             .setMediaMetadata(new MediaMetadata.Builder().setTitle(label).setDisplayTitle(label).build());
-     if (lower.endsWith(".eac3") || lower.endsWith(".ec3")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_E_AC3);
-     } else if (lower.endsWith(".ac3")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AC3);
-     } else if (lower.endsWith(".aac")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC);
-     } else if (lower.endsWith(".mka") || lower.endsWith(".mkv")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MATROSKA);
-     } else if (lower.endsWith(".dts") || lower.endsWith(".dtshd")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_DTS);
-     } else if (lower.endsWith(".flac")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_FLAC);
-     } else if (lower.endsWith(".mp3")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG);
-     } else if (lower.endsWith(".m4a")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MP4);
-     } else if (lower.endsWith(".opus")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OPUS);
-     } else if (lower.endsWith(".ogg")) {
-         audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OGG);
+        if (label == null || label.isEmpty()) label = "External Audio";
+        String lower = label.toLowerCase(Locale.US);
+         MediaItem.Builder audioItemBuilder = new MediaItem.Builder()
+                 .setUri(externalAudioUri)
+                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(label).setDisplayTitle(label).build());
+         if (lower.endsWith(".eac3") || lower.endsWith(".ec3")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_E_AC3);
+         } else if (lower.endsWith(".ac3")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AC3);
+         } else if (lower.endsWith(".aac")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC);
+         } else if (lower.endsWith(".mka") || lower.endsWith(".mkv")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MATROSKA);
+         } else if (lower.endsWith(".dts") || lower.endsWith(".dtshd")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_DTS);
+         } else if (lower.endsWith(".flac")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_FLAC);
+         } else if (lower.endsWith(".mp3")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MPEG);
+         } else if (lower.endsWith(".m4a")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_MP4);
+         } else if (lower.endsWith(".opus")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OPUS);
+         } else if (lower.endsWith(".ogg")) {
+             audioItemBuilder.setMimeType(androidx.media3.common.MimeTypes.AUDIO_OGG);
+         }
+    
+         androidx.media3.extractor.DefaultExtractorsFactory audioExtractors =
+                 new androidx.media3.extractor.DefaultExtractorsFactory()
+                         .setConstantBitrateSeekingEnabled(true);
+    
+         MediaSource audioSource = new DefaultMediaSourceFactory(context, audioExtractors)
+                 .setDataSourceFactory(routingFactory)
+                 .createMediaSource(audioItemBuilder.build());
+    
+         return new MergingMediaSource(videoSource, audioSource);
      }
-
-     androidx.media3.extractor.DefaultExtractorsFactory audioExtractors =
-             new androidx.media3.extractor.DefaultExtractorsFactory()
-                     .setConstantBitrateSeekingEnabled(true);
-
-     MediaSource audioSource = new DefaultMediaSourceFactory(context, audioExtractors)
-             .setDataSourceFactory(routingFactory)
-             .createMediaSource(audioItemBuilder.build());
-
-     return new MergingMediaSource(videoSource, audioSource);
-    }
+    
+     public static MediaItem.SubtitleConfiguration buildSubtitleConfig(Uri subtitleUri) {
+         String label = subtitleUri.getLastPathSegment();
+         if (label == null || label.isEmpty()) label = "External Subtitle";
+         String lower = label.toLowerCase(Locale.US);
+         String mime = androidx.media3.common.MimeTypes.APPLICATION_SUBRIP;
+         if (lower.endsWith(".ass") || lower.endsWith(".ssa")) {
+             mime = androidx.media3.common.MimeTypes.TEXT_SSA;
+         } else if (lower.endsWith(".vtt")) {
+             mime = androidx.media3.common.MimeTypes.TEXT_VTT;
+         }
+         return new MediaItem.SubtitleConfiguration.Builder(subtitleUri)
+                 .setMimeType(mime)
+                 .setLabel("External: " + label)
+                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                 .build();    
+ }
 
     public static boolean selectLastAudioTrack(ExoPlayer player, DefaultTrackSelector trackSelector) {
         if (player == null) return false;
@@ -200,6 +217,40 @@ public class ExternalAudioHelper {
         return audioGroups.size() >= 2;
     }
 
+    public static void showSubtitleSourceDialog(Activity activity, boolean hasExternalSub, AudioSelectedCallback callback) {
+         List<String> opts = new ArrayList<>();
+         opts.add("Load Subtitle from Local / USB Storage");
+         opts.add("Browse DLNA / SMB / FTP Network");
+         if (hasExternalSub) {
+             opts.add("Remove External Subtitle");
+         }
+    
+         final boolean[] pickedOrSubDialog = {false};
+         AlertDialog dialog = new AlertDialog.Builder(activity)
+                 .setTitle("External Subtitle Track")
+                 .setItems(opts.toArray(new String[0]), (d, which) -> {
+                     pickedOrSubDialog[0] = true;
+                     if (which == 0) {
+                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                         intent.addCategory(Intent.CATEGORY_OPENABLE);
+                         intent.setType("*/*");
+                         activity.startActivityForResult(intent, REQUEST_PICK_SUBTITLE);
+                     } else if (which == 1) {
+                         showNetworkServersDialog(activity, callback);
+                     } else if (which == 2 && hasExternalSub) {
+                         callback.onAudioCleared();
+                     }
+                 })
+                 .setNegativeButton("Cancel", (d, w) -> callback.onDialogClosedWithoutSelection())
+                 .create();
+         dialog.setOnCancelListener(d -> {
+             if (!pickedOrSubDialog[0]) {
+                 callback.onDialogClosedWithoutSelection();
+             }
+         });
+         dialog.show();
+     }
+    
     public static void showSourceDialog(Activity activity, boolean hasExternalAudio, AudioSelectedCallback callback) {
         List<String> opts = new ArrayList<>();
         opts.add("Load Audio from Local / USB Storage");
