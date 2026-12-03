@@ -1531,31 +1531,50 @@ public class PlayerActivity extends Activity {
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this) {
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
-                AudioSink baseSink = passthroughEnabled
-                        ? super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
-                        : new DefaultAudioSink.Builder(context)
-                                .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                                .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain())
-                                .setEnableFloatOutput(enableFloatOutput)
-                                .setEnableAudioTrackPlaybackParams(false)
-                                .build();
-                if (baseSink == null) {
-                    return null;
-                }
-                return new ForwardingAudioSink(baseSink) {
-                    @Override
-                    public long getCurrentPositionUs(boolean sourceEnded) {
-                        long pos = super.getCurrentPositionUs(sourceEnded);
-                        if (pos == AudioSink.CURRENT_POSITION_NOT_SET) {
-                            return pos;
-                        }
-                        return Math.max(0L, pos + (audioDelayMs * 1000L));
-                    }
-                };
-            }
-        }.setExtensionRendererMode((passthroughEnabled && externalAudioUri == null)
-                ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
-                : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
+                androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
+                 @Override
+                 protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
+                     if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
+                         return AudioFormat.NOT_SET;
+                     }
+                     return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
+                 }
+
+                 @Override
+                 public void queueInput(java.nio.ByteBuffer inputBuffer) {
+                     int inCh = inputAudioFormat.channelCount;
+                     int frames = inputBuffer.remaining() / (inCh * 2);
+                     if (frames == 0) return;
+                     java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
+                     for (int i = 0; i < frames; i++) {
+                         int fl = inputBuffer.getShort();
+                         int fr = inputBuffer.getShort();
+                         int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
+                         for (int c = 3; c < inCh; c++) {
+                             inputBuffer.getShort();
+                         }
+                         int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
+                         int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
+                         out.putShort((short) l);
+                         out.putShort((short) r);
+                     }
+                     out.flip();
+                 }
+             };
+
+             AudioSink baseSink = passthroughEnabled
+                     ? super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                     : new DefaultAudioSink.Builder(context)
+                             .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                             .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain(stereoDownmix))
+                             .setEnableFloatOutput(enableFloatOutput)
+                             .setEnableAudioTrackPlaybackParams(false)
+                             .build();
+             return new DelayAudioSink(baseSink);
+         }
+     }.setExtensionRendererMode(passthroughEnabled
+             ? DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+             : DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER);
 
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this, extractorsFactory)
                 .setSubtitleParserFactory(subtitleParserFactory);
@@ -1962,36 +1981,52 @@ public class PlayerActivity extends Activity {
         }
 
         private long lastWatchdogPos = -1L;
-        private int stallTicks = 0;
-        private final Runnable frameStallWatchdog = new Runnable() {
-            @Override
-            public void run() {
-                if (player != null && haveMedia && !isResumeDialogOpen
-                        && player.getPlaybackState() == Player.STATE_READY
-                        && player.getPlayWhenReady()) {
-                    long cur = player.getCurrentPosition();
-                    if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
-                        stallTicks++;
-                        if (stallTicks >= 2) {
-                            stallTicks = 0;
-                            lastWatchdogPos = -1L;
-                            player.pause();
-                            player.seekTo(cur);
-                            player.play();
-                        }
-                    } else {
-                        stallTicks = 0;
-                        lastWatchdogPos = cur;
-                    }
-                } else {
-                    stallTicks = 0;
-                    lastWatchdogPos = -1L;
-                }
-                if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
-                    skipHandler.postDelayed(this, 1500);
-                }
-            }
-        };
+     private int stallTicks = 0;
+     private int bufferingTicks = 0;
+     private final Runnable frameStallWatchdog = new Runnable() {
+         @Override
+         public void run() {
+             if (player != null && haveMedia && !isResumeDialogOpen && player.getPlayWhenReady()) {
+                 int st = player.getPlaybackState();
+                 long cur = player.getCurrentPosition();
+                 if (st == Player.STATE_READY) {
+                     bufferingTicks = 0;
+                     if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
+                         stallTicks++;
+                         if (stallTicks >= 2) {
+                             stallTicks = 0;
+                             lastWatchdogPos = -1L;
+                             player.pause();
+                             player.seekTo(cur);
+                             player.play();
+                         }
+                     } else {
+                         stallTicks = 0;
+                         lastWatchdogPos = cur;
+                     }
+                 } else if (st == Player.STATE_BUFFERING) {
+                     stallTicks = 0;
+                     bufferingTicks++;
+                     if (bufferingTicks >= 3) {
+                         bufferingTicks = 0;
+                         player.seekTo(cur);
+                         player.play();
+                     }
+                 } else {
+                     stallTicks = 0;
+                     bufferingTicks = 0;
+                     lastWatchdogPos = -1L;
+                 }
+             } else {
+                 stallTicks = 0;
+                 bufferingTicks = 0;
+                 lastWatchdogPos = -1L;
+             }
+             if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
+                 skipHandler.postDelayed(this, 1500);
+             }
+         }
+     };
         
         @SuppressLint("SourceLockedOrientationActivity")
         @Override
