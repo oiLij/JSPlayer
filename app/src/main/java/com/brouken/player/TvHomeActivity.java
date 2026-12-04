@@ -277,8 +277,26 @@ public class TvHomeActivity extends Activity {
             tvHeader.setText("Network");
             refreshHubList();
         } else {
-            PlayerActivity.stopBackgroundAudio();
-            super.onBackPressed();
+            android.app.AlertDialog exitDialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Exit JSPlayer?")
+                    .setMessage("Close app completely and refresh network servers on next launch?")
+                    .setPositiveButton("Exit", (d, w) -> {
+                        PlayerActivity.stopBackgroundAudio();
+                        finishAffinity();
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                            android.os.Process.killProcess(android.os.Process.myPid());
+                            System.exit(0);
+                        }, 100);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            exitDialog.setOnShowListener(d -> {
+                android.widget.Button exitBtn = exitDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                if (exitBtn != null) {
+                    exitBtn.requestFocus();
+                }
+            });
+            exitDialog.show();
         }
     }
 
