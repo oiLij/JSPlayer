@@ -3741,3 +3741,4 @@ public class PlayerActivity extends Activity {
         android.widget.Button posBtn = activeResumeDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
         if (posBtn != null) posBtn.requestFocus();
     }
+}
