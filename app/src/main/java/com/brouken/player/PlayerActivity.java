@@ -204,13 +204,30 @@ public class PlayerActivity extends Activity {
     private Uri externalSubtitleForMediaUri = null;
     private boolean audioPrefRestoredForCurrentItem = false;
     
+    private long audioRestoreLockUntilMs = 0L;
+
     private String getAudioPrefKey() {
         if (mPrefs == null || mPrefs.mediaUri == null) return null;
         String name = Utils.getFileName(this, mPrefs.mediaUri);
-        return (name != null && !name.isEmpty()) ? name : mPrefs.mediaUri.toString();
+        if (name == null || name.isEmpty()) {
+            name = mPrefs.mediaUri.getLastPathSegment();
+        }
+        if (name == null || name.isEmpty()) {
+            name = mPrefs.mediaUri.toString();
+        }
+        name = Uri.decode(name);
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0 && slash < name.length() - 1) {
+            name = name.substring(slash + 1);
+        }
+        return name;
     }
 
     private void saveVideoAudioPreference() {
+        saveVideoAudioPreference(false);
+    }
+
+    private void saveVideoAudioPreference(boolean syncCommit) {
         String key = getAudioPrefKey();
         if (key == null || isAudioUri(mPrefs.mediaUri)) return;
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_video_audio", MODE_PRIVATE);
@@ -220,7 +237,7 @@ public class PlayerActivity extends Activity {
         } else {
             ed.remove("ext_" + key);
         }
-        if (player != null && player.getPlaybackState() == Player.STATE_READY) {
+        if (player != null) {
             androidx.media3.common.Tracks tracks = player.getCurrentTracks();
             int audioGroupIdx = 0;
             for (androidx.media3.common.Tracks.Group group : tracks.getGroups()) {
@@ -231,7 +248,7 @@ public class PlayerActivity extends Activity {
                             ed.putInt("grp_" + key, audioGroupIdx);
                             ed.putInt("trk_" + key, i);
                             ed.putString("lang_" + key, lang != null ? lang : "");
-                            ed.apply();
+                            if (syncCommit) ed.commit(); else ed.apply();
                             return;
                         }
                     }
@@ -239,7 +256,7 @@ public class PlayerActivity extends Activity {
                 }
             }
         }
-        ed.apply();
+        if (syncCommit) ed.commit(); else ed.apply();
     }
 
     private void restoreVideoAudioTrackSelection() {
@@ -280,11 +297,14 @@ public class PlayerActivity extends Activity {
             }
         }
         if (targetGroup != null) {
+            audioRestoreLockUntilMs = System.currentTimeMillis() + 1500L;
             TrackSelectionOverride override = new TrackSelectionOverride(targetGroup.getMediaTrackGroup(), targetTrk);
-            if (trackSelector != null) {
-                trackSelector.setParameters(trackSelector.buildUponParameters().setOverrideForType(override).build());
-            }
-            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon().setOverrideForType(override).build());
+            player.setTrackSelectionParameters(
+                    player.getTrackSelectionParameters()
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .setOverrideForType(override)
+                            .build());
         }
     }
     
@@ -875,6 +895,7 @@ public class PlayerActivity extends Activity {
             String[] menuItems = new String[]{
                     externalAudioUri != null ? "External Audio (Attached)" : "External Audio",
                     externalSubtitleUri != null ? "External Subtitle (Attached)" : "External Subtitle",
+                    "Online Subtitle Search & Defaults",
                     "Subtitle Style & Position",
                     "Chapters"
             };
@@ -893,8 +914,10 @@ public class PlayerActivity extends Activity {
                                 }
                             });
                         } else if (which == 2) {
-                            SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this));
+                            showSubtitleSourceDialog();
                         } else if (which == 3) {
+                            SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this));
+                        } else if (which == 4) {
                             showChaptersDialog();
                         }
                     })
@@ -1777,6 +1800,7 @@ public class PlayerActivity extends Activity {
         }
 
         player = playerBuilder.build();
+        player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
 
         boolean isAudioFile = mPrefs != null && mPrefs.mediaUri != null && isAudioUri(mPrefs.mediaUri);
         androidx.media3.common.AudioAttributes audioAttrs = new androidx.media3.common.AudioAttributes.Builder()
@@ -2023,6 +2047,13 @@ public class PlayerActivity extends Activity {
     }
 
     public void releasePlayer(boolean save) {
+        public void releasePlayer(boolean save) {
+        if (save && audioPrefRestoredForCurrentItem) {
+            saveVideoAudioPreference(true);
+        }
+        if (save) {
+            savePlayer();
+        }
         if (save) {
             savePlayer();
         }
@@ -2102,6 +2133,15 @@ public class PlayerActivity extends Activity {
                     selectExternalAudioPending = false;
                 }
             }
+            if (externalAudioUri != null && selectExternalAudioPending && !tracks.isEmpty()) {
+                if (ExternalAudioHelper.selectLastAudioTrack(player, trackSelector)) {
+                    selectExternalAudioPending = false;
+                }
+            }
+            if (audioPrefRestoredForCurrentItem && !tracks.isEmpty()
+                    && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
+                saveVideoAudioPreference(false);
+            }
         }
         
         @Override
@@ -2176,8 +2216,7 @@ public class PlayerActivity extends Activity {
                                if (stallTicks >= 2) {
                                    stallTicks = 0;
                                    lastWatchdogPos = -1L;
-                                   player.pause();
-                                   player.seekTo(cur);
+                                   player.seekTo(cur + 500);
                                    player.play();
                                }
                            } else {
@@ -2187,7 +2226,7 @@ public class PlayerActivity extends Activity {
                        } else if (st == Player.STATE_BUFFERING) {
                            stallTicks = 0;
                            bufferingTicks++;
-                           if (bufferingTicks >= 3) {
+                           if (bufferingTicks >= 10) {
                                bufferingTicks = 0;
                                player.seekTo(cur);
                                player.play();
