@@ -829,12 +829,30 @@ public class PlayerActivity extends Activity {
                         || curPath.endsWith(".wav") || curPath.endsWith(".ogg") || curPath.endsWith(".opus");
 
                 if (!isPcmOnlyAudio) {
-                    long resumePos = player != null ? player.getCurrentPosition() : 0;
+                    saveVideoAudioPreference(true);
+                    final Uri keptExtAudio = externalAudioUri;
+                    final Uri keptExtSub = externalSubtitleUri;
+                    final long resumePos = player.getCurrentPosition();
+                    final boolean wasPlaying = player.isPlaying();
                     suppressResumeDialogOnce = true;
                     releasePlayer(true);
+                    if (keptExtAudio != null) {
+                        externalAudioUri = keptExtAudio;
+                        externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                        selectExternalAudioPending = true;
+                    }
+                    if (keptExtSub != null) {
+                        externalSubtitleUri = keptExtSub;
+                        externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                    }
                     initializePlayer();
-                    if (player != null && resumePos > 0) {
-                        player.seekTo(resumePos);
+                    if (player != null) {
+                        if (resumePos > 0) {
+                            player.seekTo(resumePos);
+                        }
+                        if (wasPlaying) {
+                            player.play();
+                        }
                     }
                 }
             }
