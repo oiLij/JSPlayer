@@ -2068,12 +2068,8 @@ public class PlayerActivity extends Activity {
     }
 
     public void releasePlayer(boolean save) {
-        public void releasePlayer(boolean save) {
         if (save && audioPrefRestoredForCurrentItem) {
             saveVideoAudioPreference(true);
-        }
-        if (save) {
-            savePlayer();
         }
         if (save) {
             savePlayer();
