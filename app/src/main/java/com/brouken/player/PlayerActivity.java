@@ -895,8 +895,9 @@ public class PlayerActivity extends Activity {
             String[] menuItems = new String[]{
                     externalAudioUri != null ? "External Audio (Attached)" : "External Audio",
                     externalSubtitleUri != null ? "External Subtitle (Attached)" : "External Subtitle",
-                    "Online Subtitle Search & Defaults",
+                    "Online Subtitle Search",
                     "Subtitle Style & Position",
+                    "Default Audio & Subtitle Languages",
                     "Chapters"
             };
             new android.app.AlertDialog.Builder(this)
@@ -918,6 +919,8 @@ public class PlayerActivity extends Activity {
                         } else if (which == 3) {
                             SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this));
                         } else if (which == 4) {
+                            showDefaultLanguagesDialog();
+                        } else if (which == 5) {
                             showChaptersDialog();
                         }
                     })
@@ -3324,34 +3327,22 @@ public class PlayerActivity extends Activity {
     private void showSubtitleSourceDialog() {
         String secLang = SubtitleOnlineHelper.getSecondaryLangName(this);
         String[] options = {
-                "Subtitle Appearance & Position",
-                "Load Subtitle from File",
                 "Search Online - OpenSubtitles (No API Key)",
-                "Search Online - SubDL (Needs API key - add manually)",
+                "Search Online - SubDL (Needs API key)",
                 "Secondary Language: " + secLang,
-                "Set SubDL API Key",
-                "Default Audio & Subtitle Languages"
+                "Set SubDL API Key"
         };
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Add Subtitles")
+                .setTitle("Online Subtitle Search")
                 .setItems(options, (d, which) -> {
                     if (which == 0) {
-                        SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this));
-                    } else if (which == 1) {
-                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        intent.setType("*/*");
-                        startActivityForResult(intent, 9912);
-                    } else if (which == 2) {
                         showOnlineSubSearchDialog(false);
-                    } else if (which == 3) {
+                    } else if (which == 1) {
                         showOnlineSubSearchDialog(true);
-                    } else if (which == 4) {
+                    } else if (which == 2) {
                         showSecondaryLangDialog();
-                    } else if (which == 5) {
+                    } else if (which == 3) {
                         showSubdlKeyDialog();
-                    } else if (which == 6) {
-                        showDefaultLanguagesDialog();
                     }
                 })
                 .show();
