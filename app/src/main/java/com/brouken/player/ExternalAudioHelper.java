@@ -168,6 +168,7 @@ public class ExternalAudioHelper {
                 .createMediaSource(audioItem);
 
         return new MergingMediaSource(videoSource, audioSource);
+      }
 
         private static final class SeekableAudioExtractor implements androidx.media3.extractor.Extractor {
         private final androidx.media3.extractor.Extractor delegate;
