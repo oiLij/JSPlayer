@@ -2090,17 +2090,7 @@ public class PlayerActivity extends Activity {
             if (player.isPlaying() && restorePlayStateAllowed) {
                 restorePlayState = true;
             }
-            if (mPrefs != null && mPrefs.mediaUri != null && !isAudioUri(mPrefs.mediaUri)) {
-                long pos = player.getCurrentPosition();
-                long dur = player.getDuration();
-                android.content.SharedPreferences sp = getSharedPreferences("jsplayer_resume", MODE_PRIVATE);
-                String key = mPrefs.mediaUri.toString();
-                if (pos > 5000 && (dur <= 0 || pos < dur - 10000)) {
-                    sp.edit().putLong(key, pos).commit();
-                } else if (dur > 0 && pos >= dur - 10000) {
-                    sp.edit().remove(key).commit();
-                }
-            }
+            saveVideoResumePosition();
             player.removeListener(playerListener);
             player.clearMediaItems();
             player.release();
@@ -3635,20 +3625,59 @@ public class PlayerActivity extends Activity {
         return getIntent() != null ? getIntent().getData() : null;
     }
 
+    private String getResumeKey(Uri uri) {
+        if (uri == null) return null;
+        String name = null;
+        if (player != null && player.getCurrentMediaItem() != null
+                && player.getCurrentMediaItem().mediaMetadata != null
+                && player.getCurrentMediaItem().mediaMetadata.title != null
+                && player.getCurrentMediaItem().mediaMetadata.title.length() > 0) {
+            name = player.getCurrentMediaItem().mediaMetadata.title.toString().trim();
+        }
+        if (name == null || name.isEmpty()) {
+            name = Utils.getFileName(this, uri);
+        }
+        if (name == null || name.isEmpty()) {
+            name = uri.getLastPathSegment();
+        }
+        if (name == null || name.isEmpty()) {
+            name = uri.toString();
+        }
+        name = Uri.decode(name);
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0 && slash < name.length() - 1) {
+            name = name.substring(slash + 1);
+        }
+        return name;
+    }
+
+    private long getSavedVideoResumePos(Uri uri) {
+        if (uri == null) return 0L;
+        android.content.SharedPreferences rsp = getSharedPreferences("jsplayer_resume", MODE_PRIVATE);
+        String key = getResumeKey(uri);
+        long pos = key != null ? rsp.getLong("fn_" + key, 0L) : 0L;
+        if (pos <= 0L) {
+            pos = rsp.getLong(uri.toString(), 0L);
+        }
+        return pos;
+    }
+
     private void saveVideoResumePosition() {
+        if (isResumeDialogOpen) return;
         Uri uri = getActiveMediaUri();
         if (player == null || uri == null || isAudioUri(uri)) return;
-        if (player.getCurrentPosition() > 15000) {
-            resumeDialogShownForCurrentItem = true;
-            return;
-        }
         long pos = player.getCurrentPosition();
         long dur = player.getDuration();
-        android.content.SharedPreferences rsp = getSharedPreferences("jsplayer_resume", MODE_PRIVATE);
-        if (dur > 0 && pos > 5000 && pos < dur - 10000) {
-            rsp.edit().putLong(uri.toString(), pos).apply();
+        String key = getResumeKey(uri);
+        android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
+        if (pos > 5000 && (dur <= 0 || pos < dur - 10000)) {
+            if (key != null) ed.putLong("fn_" + key, pos);
+            ed.putLong(uri.toString(), pos);
+            ed.commit();
         } else if (dur > 0 && pos >= dur - 10000) {
-            rsp.edit().remove(uri.toString()).apply();
+            if (key != null) ed.remove("fn_" + key);
+            ed.remove(uri.toString());
+            ed.commit();
         }
     }
 
@@ -3656,9 +3685,7 @@ public class PlayerActivity extends Activity {
         if (suppressResumeDialogOnce) return false;
         Uri uri = getActiveMediaUri();
         if (uri == null || isAudioUri(uri)) return false;
-        long savedPos = getSharedPreferences("jsplayer_resume", MODE_PRIVATE)
-                .getLong(uri.toString(), 0);
-        return savedPos > 5000;
+        return getSavedVideoResumePos(uri) > 5000;
     }
 
     private void checkAndShowVideoResumeDialog() {
@@ -3671,8 +3698,7 @@ public class PlayerActivity extends Activity {
         Uri uri = getActiveMediaUri();
         if (player == null || uri == null || isAudioUri(uri)) return;
 
-        long savedPos = getSharedPreferences("jsplayer_resume", MODE_PRIVATE)
-                .getLong(uri.toString(), 0);
+        long savedPos = getSavedVideoResumePos(uri);
         if (savedPos <= 5000) return;
 
         resumeDialogShownForCurrentItem = true;
@@ -3698,6 +3724,11 @@ public class PlayerActivity extends Activity {
                 .setNegativeButton("Start Over", (d, w) -> {
                     activeResumeDialog = null;
                     isResumeDialogOpen = false;
+                    String key = getResumeKey(uri);
+                    android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
+                    if (key != null) ed.remove("fn_" + key);
+                    ed.remove(uri.toString());
+                    ed.commit();
                     if (player != null) {
                         player.seekTo(0);
                         player.setPlayWhenReady(true);
@@ -3710,4 +3741,3 @@ public class PlayerActivity extends Activity {
         android.widget.Button posBtn = activeResumeDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
         if (posBtn != null) posBtn.requestFocus();
     }
-}
