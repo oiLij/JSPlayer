@@ -39,6 +39,11 @@ public class TvHomeActivity extends Activity {
 
     private android.widget.Button btnNowPlaying;
 
+    private void updateNowPlayingButton() {
+        if (btnNowPlaying == null) return;
+        btnNowPlaying.setVisibility(PlayerActivity.isBackgroundAudioPlaying() ? View.VISIBLE : View.GONE);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -49,6 +54,7 @@ public class TvHomeActivity extends Activity {
             btnNowPlaying.setBackgroundColor(android.graphics.Color.parseColor("#E61E88E5"));
             btnNowPlaying.setPadding(24, 12, 24, 12);
             btnNowPlaying.setFocusable(true);
+            btnNowPlaying.setVisibility(View.GONE);
             android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                     android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                     android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -57,16 +63,28 @@ public class TvHomeActivity extends Activity {
             addContentView(btnNowPlaying, lp);
             btnNowPlaying.setOnClickListener(v -> {
                 android.net.Uri u = PlayerActivity.getBackgroundAudioUri();
-                if (u != null) {
+                if (PlayerActivity.isBackgroundAudioPlaying() && u != null) {
                     android.content.Intent i = new android.content.Intent(this, PlayerActivity.class);
                     i.setData(u);
                     startActivity(i);
+                } else {
+                    updateNowPlayingButton();
                 }
             });
         }
-        btnNowPlaying.setVisibility(PlayerActivity.isBackgroundAudioPlaying() ? View.VISIBLE : View.GONE);
+        updateNowPlayingButton();
+        new android.os.Handler(android.os.Looper.getMainLooper())
+                .postDelayed(this::updateNowPlayingButton, 500);
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            updateNowPlayingButton();
+        }
+    }
+    
     // Active browse state
     private NetworkBrowser.NetItem activeServer = null;
     private final Stack<String> pathStack = new Stack<>();
@@ -301,8 +319,21 @@ public class TvHomeActivity extends Activity {
             tvHeader.setText("Network");
             refreshHubList();
         } else {
-            PlayerActivity.stopBackgroundAudio();
-            super.onBackPressed();
+            android.app.AlertDialog exitDialog = new android.app.AlertDialog.Builder(this)
+                    .setTitle("Exit JSPlayer?")
+                    .setPositiveButton("Exit", (d, w) -> {
+                        PlayerActivity.stopBackgroundAudio();
+                        finishAffinity();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .create();
+            exitDialog.setOnShowListener(d -> {
+                android.widget.Button exitBtn = exitDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                if (exitBtn != null) {
+                    exitBtn.requestFocus();
+                }
+            });
+            exitDialog.show();
         }
     }
 
