@@ -207,20 +207,13 @@ public class PlayerActivity extends Activity {
     private long audioRestoreLockUntilMs = 0L;
 
     private String getAudioPrefKey() {
-        if (mPrefs == null || mPrefs.mediaUri == null) return null;
-        String name = Utils.getFileName(this, mPrefs.mediaUri);
-        if (name == null || name.isEmpty()) {
-            name = mPrefs.mediaUri.getLastPathSegment();
+        Uri uri = getActiveMediaUri();
+        if (uri == null && mPrefs != null) uri = mPrefs.mediaUri;
+        String key = getResumeKey(uri);
+        if ((key == null || key.isEmpty()) && apiTitle != null && !apiTitle.isEmpty()) {
+            key = apiTitle.trim();
         }
-        if (name == null || name.isEmpty()) {
-            name = mPrefs.mediaUri.toString();
-        }
-        name = Uri.decode(name);
-        int slash = name.lastIndexOf('/');
-        if (slash >= 0 && slash < name.length() - 1) {
-            name = name.substring(slash + 1);
-        }
-        return name;
+        return key;
     }
 
     private void saveVideoAudioPreference() {
@@ -229,7 +222,9 @@ public class PlayerActivity extends Activity {
 
     private void saveVideoAudioPreference(boolean syncCommit) {
         String key = getAudioPrefKey();
-        if (key == null || isAudioUri(mPrefs.mediaUri)) return;
+        Uri activeUri = getActiveMediaUri();
+        if (activeUri == null && mPrefs != null) activeUri = mPrefs.mediaUri;
+        if (key == null || activeUri == null || isAudioUri(activeUri)) return;
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_video_audio", MODE_PRIVATE);
         android.content.SharedPreferences.Editor ed = sp.edit();
         if (externalAudioUri != null) {
@@ -244,10 +239,11 @@ public class PlayerActivity extends Activity {
                 if (group.getType() == C.TRACK_TYPE_AUDIO) {
                     for (int i = 0; i < group.length; i++) {
                         if (group.isTrackSelected(i)) {
-                            String lang = group.getTrackFormat(i).language;
+                            Format fmt = group.getTrackFormat(i);
                             ed.putInt("grp_" + key, audioGroupIdx);
                             ed.putInt("trk_" + key, i);
-                            ed.putString("lang_" + key, lang != null ? lang : "");
+                            ed.putString("id_" + key, fmt.id != null ? fmt.id : "");
+                            ed.putString("lang_" + key, fmt.language != null ? fmt.language : "");
                             if (syncCommit) ed.commit(); else ed.apply();
                             return;
                         }
@@ -269,6 +265,7 @@ public class PlayerActivity extends Activity {
         if (!sp.contains("grp_" + key)) return;
         int savedGrp = sp.getInt("grp_" + key, -1);
         int savedTrk = sp.getInt("trk_" + key, 0);
+        String savedId = sp.getString("id_" + key, "");
         String savedLang = sp.getString("lang_" + key, "");
 
         List<androidx.media3.common.Tracks.Group> audioGroups = new ArrayList<>();
@@ -281,10 +278,23 @@ public class PlayerActivity extends Activity {
 
         androidx.media3.common.Tracks.Group targetGroup = null;
         int targetTrk = 0;
-        if (savedGrp >= 0 && savedGrp < audioGroups.size() && savedTrk < audioGroups.get(savedGrp).length) {
+        if (!savedId.isEmpty()) {
+            for (androidx.media3.common.Tracks.Group g : audioGroups) {
+                for (int i = 0; i < g.length; i++) {
+                    if (savedId.equals(g.getTrackFormat(i).id)) {
+                        targetGroup = g;
+                        targetTrk = i;
+                        break;
+                    }
+                }
+                if (targetGroup != null) break;
+            }
+        }
+        if (targetGroup == null && savedGrp >= 0 && savedGrp < audioGroups.size() && savedTrk < audioGroups.get(savedGrp).length) {
             targetGroup = audioGroups.get(savedGrp);
             targetTrk = savedTrk;
-        } else if (!savedLang.isEmpty()) {
+        }
+        if (targetGroup == null && !savedLang.isEmpty()) {
             for (androidx.media3.common.Tracks.Group g : audioGroups) {
                 for (int i = 0; i < g.length; i++) {
                     if (savedLang.equalsIgnoreCase(g.getTrackFormat(i).language)) {
@@ -297,12 +307,21 @@ public class PlayerActivity extends Activity {
             }
         }
         if (targetGroup != null) {
-            audioRestoreLockUntilMs = System.currentTimeMillis() + 1500L;
+            audioRestoreLockUntilMs = System.currentTimeMillis() + 2000L;
             TrackSelectionOverride override = new TrackSelectionOverride(targetGroup.getMediaTrackGroup(), targetTrk);
+            if (trackSelector != null) {
+                trackSelector.setParameters(
+                        trackSelector.buildUponParameters()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                .setOverrideForType(override)
+                                .build());
+            }
             player.setTrackSelectionParameters(
                     player.getTrackSelectionParameters()
                             .buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
                             .setOverrideForType(override)
                             .build());
         }
@@ -2068,7 +2087,8 @@ public class PlayerActivity extends Activity {
     }
 
     public void releasePlayer(boolean save) {
-        if (save && audioPrefRestoredForCurrentItem) {
+        if (save && audioPrefRestoredForCurrentItem
+                && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
             saveVideoAudioPreference(true);
         }
         if (save) {
@@ -2361,13 +2381,14 @@ public class PlayerActivity extends Activity {
                     }
                     if (!apiAccess && externalAudioUri == null) {
                         setSelectedTracks(mPrefs.subtitleTrackId, mPrefs.audioTrackId);
+                    }
+                    if (externalAudioUri == null) {
                         restoreVideoAudioTrackSelection();
                     }
                     if (selectExternalAudioPending || externalAudioUri != null) {
                         selectExternalAudioPending = false;
                         ExternalAudioHelper.selectLastAudioTrack(player, trackSelector);
-                    }
-                    saveVideoAudioPreference();                
+                    }                
                 }
             } else if (state == Player.STATE_ENDED) {
                 playbackFinished = true;
