@@ -818,6 +818,8 @@ public class PlayerActivity extends Activity {
             startActivityForResult(intent, REQUEST_SETTINGS);
             return true;
         });
+        
+        exoSettings.setOnClickListener(view -> showQuickSettingsDialog());
 
         exoSubtitle.setOnLongClickListener(v -> {
             enableRotation();
@@ -3665,6 +3667,348 @@ public class PlayerActivity extends Activity {
         return getIntent() != null ? getIntent().getData() : null;
     }
 
+    private void showQuickSettingsDialog() {
+        if (player == null) return;
+        float curSpeed = player.getPlaybackParameters().speed;
+        String speedLabel = String.format(java.util.Locale.US, "Playback Speed (%.2fx)", curSpeed);
+        String[] items = new String[]{speedLabel, "Audio Track"};
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Settings")
+                .setItems(items, (d, which) -> {
+                    if (which == 0) {
+                        showPlaybackSpeedDialog();
+                    } else if (which == 1) {
+                        showAudioTrackDialog();
+                    }
+                })
+                .show();
+    }
+
+    private float clampPlaybackSpeed(float speed) {
+        if (Float.isNaN(speed) || Float.isInfinite(speed)) return 1.0f;
+        float clamped = Math.max(0.10f, Math.min(4.00f, speed));
+        return Math.round(clamped * 100f) / 100f;
+    }
+
+    private void applyPlaybackSpeed(float speed) {
+        if (player == null) return;
+        float clamped = clampPlaybackSpeed(speed);
+        player.setPlaybackSpeed(clamped);
+        if (mPrefs != null) {
+            mPrefs.speed = clamped;
+        }
+    }
+
+    private void showPlaybackSpeedDialog() {
+        if (player == null) return;
+        final float density = getResources().getDisplayMetrics().density;
+        final float[] presets = new float[]{0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
+        final String[] presetLabels = new String[]{"0.5x", "0.75x", "1x", "1.5x", "2.0x"};
+        final float[] currentSpeed = new float[]{clampPlaybackSpeed(player.getPlaybackParameters().speed)};
+
+        android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int pad = (int) (18 * density);
+        root.setPadding(pad, (int) (14 * density), pad, (int) (14 * density));
+        root.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+
+        // Row 1: Preset buttons (0.5x, 0.75x, 1x, 1.5x, 2.0x)
+        android.widget.LinearLayout presetRow = new android.widget.LinearLayout(this);
+        presetRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        presetRow.setGravity(android.view.Gravity.CENTER);
+        final android.widget.TextView[] presetViews = new android.widget.TextView[presets.length];
+
+        // Row 2: Custom stepper ( -   1.35x(underlined)   + )
+        android.widget.LinearLayout customRow = new android.widget.LinearLayout(this);
+        customRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        customRow.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams customRowLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        customRowLp.topMargin = (int) (20 * density);
+
+        final android.widget.TextView tvCenterSpeed = new android.widget.TextView(this);
+        tvCenterSpeed.setTextSize(22);
+        tvCenterSpeed.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvCenterSpeed.setTextColor(android.graphics.Color.WHITE);
+        tvCenterSpeed.setGravity(android.view.Gravity.CENTER);
+
+        final Runnable updateUi = () -> {
+            tvCenterSpeed.setText(String.format(java.util.Locale.US, "%.2fx", currentSpeed[0]));
+            for (int i = 0; i < presets.length; i++) {
+                boolean active = Math.abs(currentSpeed[0] - presets[i]) < 0.005f;
+                presetViews[i].setTextColor(active
+                        ? android.graphics.Color.parseColor("#4FC3F7")
+                        : android.graphics.Color.WHITE);
+                presetViews[i].setTypeface(active
+                        ? android.graphics.Typeface.DEFAULT_BOLD
+                        : android.graphics.Typeface.DEFAULT);
+            }
+        };
+
+        for (int i = 0; i < presets.length; i++) {
+            final float pVal = presets[i];
+            android.widget.TextView btn = new android.widget.TextView(this);
+            btn.setText(presetLabels[i]);
+            btn.setTextSize(15);
+            btn.setGravity(android.view.Gravity.CENTER);
+            btn.setPadding((int) (12 * density), (int) (10 * density), (int) (12 * density), (int) (10 * density));
+            btn.setBackgroundResource(R.drawable.tv_item_bg);
+            btn.setFocusable(true);
+            btn.setClickable(true);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins((int) (4 * density), 0, (int) (4 * density), 0);
+            btn.setLayoutParams(lp);
+            btn.setOnClickListener(v -> {
+                currentSpeed[0] = clampPlaybackSpeed(pVal);
+                applyPlaybackSpeed(currentSpeed[0]);
+                updateUi.run();
+            });
+            presetViews[i] = btn;
+            presetRow.addView(btn);
+        }
+
+        // Minus button (-0.05x, live apply)
+        android.widget.TextView btnMinus = new android.widget.TextView(this);
+        btnMinus.setText("−");
+        btnMinus.setTextSize(24);
+        btnMinus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnMinus.setTextColor(android.graphics.Color.WHITE);
+        btnMinus.setGravity(android.view.Gravity.CENTER);
+        btnMinus.setMinWidth((int) (54 * density));
+        btnMinus.setPadding((int) (14 * density), (int) (8 * density), (int) (14 * density), (int) (8 * density));
+        btnMinus.setBackgroundResource(R.drawable.tv_item_bg);
+        btnMinus.setFocusable(true);
+        btnMinus.setClickable(true);
+        btnMinus.setOnClickListener(v -> {
+            currentSpeed[0] = clampPlaybackSpeed(currentSpeed[0] - 0.05f);
+            applyPlaybackSpeed(currentSpeed[0]);
+            updateUi.run();
+        });
+
+        // Center clickable speed display with underline below
+        android.widget.LinearLayout centerBox = new android.widget.LinearLayout(this);
+        centerBox.setOrientation(android.widget.LinearLayout.VERTICAL);
+        centerBox.setGravity(android.view.Gravity.CENTER);
+        centerBox.setPadding((int) (16 * density), (int) (8 * density), (int) (16 * density), (int) (8 * density));
+        centerBox.setBackgroundResource(R.drawable.tv_item_bg);
+        centerBox.setFocusable(true);
+        centerBox.setClickable(true);
+        android.widget.LinearLayout.LayoutParams centerLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        centerLp.setMargins((int) (14 * density), 0, (int) (14 * density), 0);
+        centerBox.setLayoutParams(centerLp);
+
+        android.view.View underline = new android.view.View(this);
+        underline.setBackgroundColor(android.graphics.Color.parseColor("#90CAF9"));
+        android.widget.LinearLayout.LayoutParams lineLp = new android.widget.LinearLayout.LayoutParams(
+                (int) (88 * density), (int) (2 * density));
+        lineLp.topMargin = (int) (4 * density);
+        underline.setLayoutParams(lineLp);
+
+        centerBox.addView(tvCenterSpeed);
+        centerBox.addView(underline);
+        centerBox.setOnClickListener(v -> showManualSpeedInputDialog(currentSpeed, updateUi));
+
+        // Plus button (+0.05x, live apply)
+        android.widget.TextView btnPlus = new android.widget.TextView(this);
+        btnPlus.setText("+");
+        btnPlus.setTextSize(24);
+        btnPlus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnPlus.setTextColor(android.graphics.Color.WHITE);
+        btnPlus.setGravity(android.view.Gravity.CENTER);
+        btnPlus.setMinWidth((int) (54 * density));
+        btnPlus.setPadding((int) (14 * density), (int) (8 * density), (int) (14 * density), (int) (8 * density));
+        btnPlus.setBackgroundResource(R.drawable.tv_item_bg);
+        btnPlus.setFocusable(true);
+        btnPlus.setClickable(true);
+        btnPlus.setOnClickListener(v -> {
+            currentSpeed[0] = clampPlaybackSpeed(currentSpeed[0] + 0.05f);
+            applyPlaybackSpeed(currentSpeed[0]);
+            updateUi.run();
+        });
+
+        customRow.addView(btnMinus);
+        customRow.addView(centerBox);
+        customRow.addView(btnPlus);
+
+        android.widget.TextView hint = new android.widget.TextView(this);
+        hint.setText("Range: 0.10x – 4.00x  •  Click speed to type");
+        hint.setTextSize(12);
+        hint.setTextColor(android.graphics.Color.parseColor("#B0BEC5"));
+        hint.setGravity(android.view.Gravity.CENTER);
+        android.widget.LinearLayout.LayoutParams hintLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = (int) (12 * density);
+
+        customRowLp.topMargin = 0;
+        android.widget.LinearLayout.LayoutParams presetRowLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        presetRowLp.topMargin = (int) (18 * density);
+
+        root.addView(customRow, customRowLp);
+        root.addView(presetRow, presetRowLp);
+        root.addView(hint, hintLp);
+
+        updateUi.run();
+
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Playback Speed")
+                .setView(root)
+                .setPositiveButton("Close", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            boolean focused = false;
+            for (int i = 0; i < presets.length; i++) {
+                if (Math.abs(currentSpeed[0] - presets[i]) < 0.005f) {
+                    presetViews[i].requestFocus();
+                    focused = true;
+                    break;
+                }
+            }
+            if (!focused) {
+                centerBox.requestFocus();
+            }
+        });
+        dialog.show();
+    }
+
+    private void showManualSpeedInputDialog(final float[] currentSpeed, final Runnable onUpdated) {
+        final float density = getResources().getDisplayMetrics().density;
+        android.widget.FrameLayout container = new android.widget.FrameLayout(this);
+        int pad = (int) (20 * density);
+        container.setPadding(pad, (int) (12 * density), pad, (int) (4 * density));
+
+        final android.widget.EditText input = new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setSingleLine(true);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        input.setHint("0.10 - 4.00 (e.g. 1.21)");
+        input.setText(String.format(java.util.Locale.US, "%.2f", currentSpeed[0]));
+        input.setSelection(0, input.getText().length());
+        container.addView(input);
+
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Custom Speed (0.10x – 4.00x)")
+                .setView(container)
+                .setPositiveButton("Apply", (d, w) -> {
+                    String raw = input.getText().toString().trim().replace("x", "").replace("X", "");
+                    try {
+                        float parsed = Float.parseFloat(raw);
+                        if (parsed < 0.10f || parsed > 4.00f) {
+                            android.widget.Toast.makeText(this, "Enter a speed between 0.10 and 4.00", android.widget.Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        currentSpeed[0] = clampPlaybackSpeed(parsed);
+                        applyPlaybackSpeed(currentSpeed[0]);
+                        onUpdated.run();
+                    } catch (Exception e) {
+                        android.widget.Toast.makeText(this, "Invalid speed value", android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        dialog.setOnShowListener(d -> {
+            final android.widget.Button applyBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+            if (applyBtn != null) {
+                applyBtn.requestFocus();
+            }
+            input.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE && applyBtn != null) {
+                    applyBtn.requestFocus();
+                    return true;
+                }
+                return false;
+            });
+        });
+        dialog.show();
+    }
+
+    private void showAudioTrackDialog() {
+        if (player == null) return;
+        final List<androidx.media3.common.Tracks.Group> groups = new ArrayList<>();
+        final List<Integer> trackIndices = new ArrayList<>();
+        final List<String> labels = new ArrayList<>();
+        int selectedIndex = -1;
+
+        for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_AUDIO) {
+                for (int i = 0; i < group.length; i++) {
+                    Format f = group.getTrackFormat(i);
+                    StringBuilder sb = new StringBuilder();
+                    if (f.label != null && !f.label.isEmpty()) {
+                        sb.append(f.label);
+                    } else if (f.language != null && !f.language.isEmpty() && !"und".equalsIgnoreCase(f.language)) {
+                        sb.append(new java.util.Locale(f.language).getDisplayLanguage());
+                    } else {
+                        sb.append("Track ").append(labels.size() + 1);
+                    }
+                    if (f.channelCount > 0) {
+                        sb.append(" • ").append(f.channelCount == 6 ? "5.1" : (f.channelCount == 8 ? "7.1" : (f.channelCount == 2 ? "2.0" : f.channelCount + "ch")));
+                    }
+                    if (f.sampleMimeType != null) {
+                        String mime = f.sampleMimeType.toLowerCase(java.util.Locale.US);
+                        if (mime.contains("eac3")) sb.append(" • E-AC-3");
+                        else if (mime.contains("ac3")) sb.append(" • AC-3");
+                        else if (mime.contains("mp4a")) sb.append(" • AAC");
+                        else if (mime.contains("flac")) sb.append(" • FLAC");
+                        else if (mime.contains("opus")) sb.append(" • Opus");
+                        else if (mime.contains("dts")) sb.append(" • DTS");
+                    }
+                    if (group.isTrackSelected(i)) {
+                        selectedIndex = labels.size();
+                    }
+                    groups.add(group);
+                    trackIndices.add(i);
+                    labels.add(sb.toString());
+                }
+            }
+        }
+
+        labels.add("None (Disable Audio)");
+        if (selectedIndex < 0) selectedIndex = labels.size() - 1;
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Audio Track")
+                .setSingleChoiceItems(labels.toArray(new String[0]), selectedIndex, (dialog, which) -> {
+                    audioRestoreLockUntilMs = 0L;
+                    if (which == labels.size() - 1) {
+                        if (trackSelector != null) {
+                            trackSelector.setParameters(trackSelector.buildUponParameters()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
+                        }
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
+                    } else {
+                        TrackSelectionOverride override = new TrackSelectionOverride(
+                                groups.get(which).getMediaTrackGroup(), trackIndices.get(which));
+                        if (trackSelector != null) {
+                            trackSelector.setParameters(trackSelector.buildUponParameters()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                    .setOverrideForType(override).build());
+                        }
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                                .setOverrideForType(override).build());
+                        new android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed(() -> saveVideoAudioPreference(true), 250);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+    
     private String getResumeKey(Uri uri) {
         if (uri == null) return null;
         String name = null;
