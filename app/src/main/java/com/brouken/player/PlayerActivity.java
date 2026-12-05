@@ -192,6 +192,8 @@ public class PlayerActivity extends Activity {
     private ImageButton buttonOpen;
     private ImageButton buttonPiP;
     private ImageButton buttonAspectRatio;
+    private int aspectModeIndex = 0; // 0=Fit, 1=Crop, 2=Fill, 3=16:9, 4=4:3, 5=Manual Zoom
+    private float manualZoomScale = 1.0f; // 1.00f = 100% Fit (0.50f - 2.50f)
     private ImageButton buttonRotation;
     private TextView buttonPassthrough;
     private boolean passthroughEnabled = true;
@@ -635,21 +637,17 @@ public class PlayerActivity extends Activity {
         buttonAspectRatio.setContentDescription(getString(R.string.button_crop));
         updatebuttonAspectRatioIcon();
         buttonAspectRatio.setOnClickListener(view -> {
-            playerView.setScale(1.f);
-            if (playerView.getResizeMode() == AspectRatioFrameLayout.RESIZE_MODE_FIT) {
-                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
-                Utils.showText(playerView, getString(R.string.video_resize_crop));
-            } else {
-                // Default mode
-                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-                Utils.showText(playerView, getString(R.string.video_resize_fit));
-            }
+            aspectModeIndex = (aspectModeIndex + 1) % 6;
+            applyAspectRatioMode(aspectModeIndex);
             updatebuttonAspectRatioIcon();
-            resetHideCallbacks();
+            if (aspectModeIndex != 5) {
+                resetHideCallbacks();
+            }
         });
         if (isTvBox && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             buttonAspectRatio.setOnLongClickListener(v -> {
-                scaleStart();
+                aspectModeIndex = 5;
+                scaleStart(true);
                 updatebuttonAspectRatioIcon();
                 return true;
             });
@@ -1377,6 +1375,12 @@ public class PlayerActivity extends Activity {
 
         if (isScaling) {
             final int keyCode = event.getKeyCode();
+            if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    Utils.adjustVolume(this, mAudioManager, playerView, keyCode == KeyEvent.KEYCODE_VOLUME_UP, event.getRepeatCount() == 0, true);
+                }
+                return true;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 switch (keyCode) {
                     case KeyEvent.KEYCODE_DPAD_UP:
@@ -1388,15 +1392,18 @@ public class PlayerActivity extends Activity {
                 }
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
                 switch (keyCode) {
-                    case KeyEvent.KEYCODE_DPAD_UP:
-                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                    case KeyEvent.KEYCODE_BACK:
+                        cancelZoomToFit();
                         break;
-                    default:
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_NUMPAD_ENTER:
                         if (isScaleStarting) {
                             isScaleStarting = false;
                         } else {
                             scaleEnd();
                         }
+                        break;
                 }
             }
             return true;
@@ -3037,45 +3044,138 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    private void scaleStart() {
-        isScaling = true;
-        if (playerView.getResizeMode() != AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
-            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+    private float getNaturalVideoAspectRatio() {
+        if (player != null) {
+            androidx.media3.common.VideoSize vs = player.getVideoSize();
+            if (vs != null && vs.width > 0 && vs.height > 0) {
+                float pwh = vs.pixelWidthHeightRatio > 0f ? vs.pixelWidthHeightRatio : 1.0f;
+                return (vs.width * pwh) / (float) vs.height;
+            }
         }
-        scaleFactor = playerView.getVideoSurfaceView().getScaleX();
+        return 0f;
+    }
+
+    private void restoreNaturalAspectRatio() {
+        AspectRatioFrameLayout contentFrame = playerView.findViewById(R.id.exo_content_frame);
+        float natural = getNaturalVideoAspectRatio();
+        if (contentFrame != null && natural > 0f) {
+            contentFrame.setAspectRatio(natural);
+        }
+    }
+
+    private float getFitScaleForZoom() {
+        float videoRatio = getNaturalVideoAspectRatio();
+        int vw = playerView.getWidth();
+        int vh = playerView.getHeight();
+        if (videoRatio <= 0f || vw <= 0 || vh <= 0) {
+            float fallback = playerView.getScaleFit();
+            return fallback > 0.1f ? fallback : 1.0f;
+        }
+        float screenRatio = (float) vw / (float) vh;
+        float ratio = Math.min(screenRatio / videoRatio, videoRatio / screenRatio);
+        return Math.max(0.25f, Math.min(1.0f, ratio));
+    }
+
+    private void applyAspectRatioMode(int mode) {
+        AspectRatioFrameLayout contentFrame = playerView.findViewById(R.id.exo_content_frame);
+        switch (mode) {
+            case 0: // Fit
+                isScaling = false;
+                manualZoomScale = 1.0f;
+                restoreNaturalAspectRatio();
+                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                playerView.setScale(1.f);
+                Utils.showText(playerView, "Aspect: Fit");
+                break;
+            case 1: // Crop
+                isScaling = false;
+                manualZoomScale = 1.0f;
+                restoreNaturalAspectRatio();
+                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+                playerView.setScale(1.f);
+                Utils.showText(playerView, "Aspect: Crop");
+                break;
+            case 2: // Fill (Stretch)
+                isScaling = false;
+                manualZoomScale = 1.0f;
+                restoreNaturalAspectRatio();
+                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FILL);
+                playerView.setScale(1.f);
+                Utils.showText(playerView, "Aspect: Fill");
+                break;
+            case 3: // 16:9
+                isScaling = false;
+                manualZoomScale = 1.0f;
+                if (contentFrame != null) contentFrame.setAspectRatio(16f / 9f);
+                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                playerView.setScale(1.f);
+                Utils.showText(playerView, "Aspect: 16:9");
+                break;
+            case 4: // 4:3
+                isScaling = false;
+                manualZoomScale = 1.0f;
+                if (contentFrame != null) contentFrame.setAspectRatio(4f / 3f);
+                playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+                playerView.setScale(1.f);
+                Utils.showText(playerView, "Aspect: 4:3");
+                break;
+            case 5: // Manual Zoom
+                scaleStart(false);
+                break;
+        }
+    }
+
+    private void scaleStart(boolean fromLongPress) {
+        isScaling = true;
+        isScaleStarting = fromLongPress;
+        manualZoomScale = 1.0f;
+        restoreNaturalAspectRatio();
+        playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
+        scaleFactor = getFitScaleForZoom() * manualZoomScale;
+        playerView.setScale(scaleFactor);
+        playerView.post(() -> {
+            if (aspectModeIndex == 5) {
+                scaleFactor = getFitScaleForZoom() * manualZoomScale;
+                playerView.setScale(scaleFactor);
+            }
+        });
         playerView.removeCallbacks(playerView.textClearRunnable);
         playerView.clearIcon();
-        playerView.setCustomErrorMessage((int)(scaleFactor * 100) + "%");
+        playerView.setCustomErrorMessage("Zoom: 100%\n▲ +2%  ▼ -2%  •  OK: Lock  •  Back: Fit");
         playerView.hideController();
-        isScaleStarting = true;
     }
 
     private void scale(boolean up) {
-        if (up) {
-            scaleFactor += 0.01;
-        } else {
-            scaleFactor -= 0.01;
-        }
-        scaleFactor = Utils.normalizeScaleFactor(scaleFactor, playerView.getScaleFit());
+        manualZoomScale = Math.round((manualZoomScale + (up ? 0.02f : -0.02f)) * 100f) / 100f;
+        manualZoomScale = Math.max(0.50f, Math.min(2.50f, manualZoomScale));
+        scaleFactor = getFitScaleForZoom() * manualZoomScale;
         playerView.setScale(scaleFactor);
-        playerView.setCustomErrorMessage((int)(scaleFactor * 100) + "%");
+        int pct = Math.round(manualZoomScale * 100f);
+        playerView.setCustomErrorMessage("Zoom: " + pct + "%\n▲ +2%  ▼ -2%  •  OK: Lock  •  Back: Fit");
     }
 
     private void scaleEnd() {
         isScaling = false;
-        playerView.postDelayed(playerView.textClearRunnable, 200);
+        isScaleStarting = false;
+        int pct = Math.round(manualZoomScale * 100f);
+        playerView.setCustomErrorMessage("Zoom Locked: " + pct + "%");
+        playerView.postDelayed(playerView.textClearRunnable, 1000);
         if (player != null && !player.isPlaying()) {
             playerView.showController();
-        }
-        if (Math.abs(playerView.getScaleFit() - scaleFactor) < 0.01 / 2) {
-            playerView.setScale(1.f);
-            playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         }
         updatebuttonAspectRatioIcon();
     }
 
+    private void cancelZoomToFit() {
+        isScaling = false;
+        isScaleStarting = false;
+        aspectModeIndex = 0;
+        applyAspectRatioMode(0);
+        updatebuttonAspectRatioIcon();
+    }
+
     private void updatebuttonAspectRatioIcon() {
-        if (playerView.getResizeMode() == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
+        if (aspectModeIndex != 0) {
             buttonAspectRatio.setImageResource(R.drawable.ic_fit_screen_24dp);
         } else {
             buttonAspectRatio.setImageResource(R.drawable.ic_aspect_ratio_24dp);
