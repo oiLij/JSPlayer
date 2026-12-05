@@ -195,6 +195,16 @@ public class PlayerActivity extends Activity {
     private ImageButton buttonRotation;
     private TextView buttonPassthrough;
     private boolean passthroughEnabled = true;
+    private static final int SOUND_LEVEL_OFF = 0;
+    private static final int SOUND_LEVEL_BALANCED = 1;
+    private static final int SOUND_LEVEL_NIGHT = 2;
+    private volatile int soundLevelMode = SOUND_LEVEL_OFF;
+    private volatile int soundDialogueBoostDb = 0;
+    private volatile int soundVolumeBoostDb = 0;
+    private boolean soundApplyGlobal = true;
+    private boolean autoSwitchedToPcmForSound = false;
+    private boolean manualPassthroughOverride = false;
+    private String lastSoundMediaKey = null;
     private TextView buttonSync;
     private long audioDelayMs = 0;
     private Uri externalAudioUri = null;
@@ -839,47 +849,15 @@ public class PlayerActivity extends Activity {
         buttonPassthrough.setClickable(true);
         buttonPassthrough.setText("PT");
         buttonPassthrough.setOnClickListener(view -> {
-            passthroughEnabled = !passthroughEnabled;
-            buttonPassthrough.setText(passthroughEnabled ? "PT" : "PCM");
-            Utils.showText(playerView, passthroughEnabled ? "Audio: Passthrough" : "Audio: PCM", 1500);
-            if (haveMedia && player != null) {
-                String curPath = (mPrefs != null && mPrefs.mediaUri != null)
-                        ? mPrefs.mediaUri.toString().toLowerCase(java.util.Locale.US) : "";
-                boolean isPcmOnlyAudio = curPath.endsWith(".flac") || curPath.endsWith(".mp3")
-                        || curPath.endsWith(".m4a") || curPath.endsWith(".aac")
-                        || curPath.endsWith(".wav") || curPath.endsWith(".ogg") || curPath.endsWith(".opus");
-
-                if (!isPcmOnlyAudio) {
-                    saveVideoAudioPreference(true);
-                    final Uri keptExtAudio = externalAudioUri;
-                    final Uri keptExtSub = externalSubtitleUri;
-                    final long resumePos = player.getCurrentPosition();
-                    final boolean wasPlaying = player.isPlaying();
-                    suppressResumeDialogOnce = true;
-                    releasePlayer(true);
-                    if (keptExtAudio != null) {
-                        externalAudioUri = keptExtAudio;
-                        externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
-                        selectExternalAudioPending = true;
-                    }
-                    if (keptExtSub != null) {
-                        externalSubtitleUri = keptExtSub;
-                        externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
-                    }
-                    initializePlayer();
-                    if (player != null) {
-                        if (resumePos > 0) {
-                            player.seekTo(resumePos);
-                        }
-                        if (wasPlaying) {
-                            player.play();
-                        }
-                    }
-                }
-            }
+            boolean targetPt = !passthroughEnabled;
+            autoSwitchedToPcmForSound = false;
+            manualPassthroughOverride = targetPt;
+            String msg = targetPt
+                    ? (isAnySoundProcessingActive() ? "Audio: Passthrough (Sound Modes paused)" : "Audio: Passthrough")
+                    : "Audio: PCM";
+            switchPassthroughMode(targetPt, msg);
             resetHideCallbacks();
         });
-
         buttonSync = new TextView(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
         buttonSync.setId(View.generateViewId());
         buttonSync.setGravity(Gravity.CENTER);
@@ -1739,46 +1717,19 @@ public class PlayerActivity extends Activity {
 
         MediaCodecUtil.setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
 
+        syncSoundModeBeforeInit();
+
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this) {
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
-                androidx.media3.common.audio.BaseAudioProcessor stereoDownmix = new androidx.media3.common.audio.BaseAudioProcessor() {
-                    @Override
-                    protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
-                        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 2) {
-                            return AudioFormat.NOT_SET;
-                        }
-                        return new AudioFormat(inputAudioFormat.sampleRate, 2, C.ENCODING_PCM_16BIT);
-                    }
-
-                    @Override
-                    public void queueInput(java.nio.ByteBuffer inputBuffer) {
-                        int inCh = inputAudioFormat.channelCount;
-                        int frames = inputBuffer.remaining() / (inCh * 2);
-                        if (frames == 0) return;
-                        java.nio.ByteBuffer out = replaceOutputBuffer(frames * 4);
-                        for (int i = 0; i < frames; i++) {
-                            int fl = inputBuffer.getShort();
-                            int fr = inputBuffer.getShort();
-                            int fc = inCh >= 3 ? inputBuffer.getShort() : 0;
-                            for (int c = 3; c < inCh; c++) {
-                                inputBuffer.getShort();
-                            }
-                            int l = Math.max(-32768, Math.min(32767, (int) (fl + 0.707f * fc)));
-                            int r = Math.max(-32768, Math.min(32767, (int) (fr + 0.707f * fc)));
-                            out.putShort((short) l);
-                            out.putShort((short) r);
-                        }
-                        out.flip();
-                    }
-                };
+                SoundModeAudioProcessor soundProcessor = new SoundModeAudioProcessor();
 
                 AudioSink baseSink = passthroughEnabled
                         ? super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
                         : new DefaultAudioSink.Builder(context)
                                 .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
-                                .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain(stereoDownmix))
-                                .setEnableFloatOutput(enableFloatOutput)
+                                .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain(soundProcessor))
+                                .setEnableFloatOutput(false)
                                 .setEnableAudioTrackPlaybackParams(false)
                                 .build();
 
@@ -3670,14 +3621,30 @@ public class PlayerActivity extends Activity {
     private void showQuickSettingsDialog() {
         if (player == null) return;
         float curSpeed = player.getPlaybackParameters().speed;
-        String speedLabel = String.format(java.util.Locale.US, "Playback Speed (%.2fx)", curSpeed);
+        boolean speedLocked = passthroughEnabled && !isPcmOnlyAudioFile();
+        String speedLabel = speedLocked
+                ? "Playback Speed (Locked in PT)"
+                : String.format(java.util.Locale.US, "Playback Speed (%.2fx)", curSpeed);
         String[] items = new String[]{speedLabel, "Audio Track"};
 
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Settings")
                 .setItems(items, (d, which) -> {
                     if (which == 0) {
-                        showPlaybackSpeedDialog();
+                        if (speedLocked) {
+                            android.app.AlertDialog lockDialog = new android.app.AlertDialog.Builder(this)
+                                    .setTitle("Playback Speed Locked")
+                                    .setMessage("Playback speed requires PCM audio mode.\n\nSwitch from PT to PCM on the player bar first.")
+                                    .setPositiveButton("OK", null)
+                                    .create();
+                            lockDialog.setOnShowListener(ld -> {
+                                android.widget.Button ok = lockDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+                                if (ok != null) ok.requestFocus();
+                            });
+                            lockDialog.show();
+                        } else {
+                            showPlaybackSpeedDialog();
+                        }
                     } else if (which == 1) {
                         showAudioTrackDialog();
                     }
@@ -3932,12 +3899,161 @@ public class PlayerActivity extends Activity {
         dialog.show();
     }
 
+    private boolean isPcmOnlyAudioFile() {
+        Uri uri = null;
+        if (player != null && player.getCurrentMediaItem() != null
+                && player.getCurrentMediaItem().localConfiguration != null) {
+            uri = player.getCurrentMediaItem().localConfiguration.uri;
+        }
+        if (uri == null && mPrefs != null) {
+            uri = mPrefs.mediaUri;
+        }
+        if (uri == null) return false;
+        String curPath = uri.toString().toLowerCase(java.util.Locale.US);
+        int q = curPath.indexOf('?');
+        if (q >= 0) curPath = curPath.substring(0, q);
+        return curPath.endsWith(".flac") || curPath.endsWith(".mp3")
+                || curPath.endsWith(".m4a") || curPath.endsWith(".aac")
+                || curPath.endsWith(".wav") || curPath.endsWith(".ogg") || curPath.endsWith(".opus");
+    }
+
+    private boolean isAnySoundProcessingActive() {
+        return soundLevelMode != SOUND_LEVEL_OFF || soundDialogueBoostDb > 0 || soundVolumeBoostDb > 0;
+    }
+
+    private String getSoundModeSummary() {
+        if (!isAnySoundProcessingActive()) return "Off";
+        StringBuilder sb = new StringBuilder();
+        if (soundLevelMode == SOUND_LEVEL_BALANCED) sb.append("Balanced");
+        else if (soundLevelMode == SOUND_LEVEL_NIGHT) sb.append("Night");
+        if (soundDialogueBoostDb > 0) {
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("Dlg +").append(soundDialogueBoostDb).append("dB");
+        }
+        if (soundVolumeBoostDb > 0) {
+            if (sb.length() > 0) sb.append(" • ");
+            sb.append("Vol +").append(soundVolumeBoostDb).append("dB");
+        }
+        return sb.toString();
+    }
+
+    private void syncSoundModeBeforeInit() {
+        android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
+        String key = getAudioPrefKey();
+        if (key != null && !key.equals(lastSoundMediaKey)) {
+            manualPassthroughOverride = false;
+            lastSoundMediaKey = key;
+        }
+        if (key != null && sp.getBoolean("v_has_" + key, false)) {
+            soundApplyGlobal = false;
+            soundLevelMode = sp.getInt("v_level_" + key, SOUND_LEVEL_OFF);
+            soundDialogueBoostDb = sp.getInt("v_dlg_" + key, 0);
+            soundVolumeBoostDb = sp.getInt("v_vol_" + key, 0);
+        } else {
+            soundApplyGlobal = true;
+            soundLevelMode = sp.getInt("g_level", SOUND_LEVEL_OFF);
+            soundDialogueBoostDb = sp.getInt("g_dlg", 0);
+            soundVolumeBoostDb = sp.getInt("g_vol", 0);
+        }
+
+        if (!isPcmOnlyAudioFile() && !manualPassthroughOverride) {
+            if (isAnySoundProcessingActive() && passthroughEnabled) {
+                autoSwitchedToPcmForSound = true;
+                passthroughEnabled = false;
+            } else if (!isAnySoundProcessingActive() && autoSwitchedToPcmForSound) {
+                autoSwitchedToPcmForSound = false;
+                passthroughEnabled = true;
+            }
+        }
+        if (buttonPassthrough != null) {
+            buttonPassthrough.setText(passthroughEnabled ? "PT" : "PCM");
+        }
+    }
+
+    private void saveAndApplySoundSettings() {
+        android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
+        android.content.SharedPreferences.Editor ed = sp.edit();
+        String key = getAudioPrefKey();
+        if (soundApplyGlobal) {
+            ed.putInt("g_level", soundLevelMode);
+            ed.putInt("g_dlg", soundDialogueBoostDb);
+            ed.putInt("g_vol", soundVolumeBoostDb);
+            if (key != null) {
+                ed.remove("v_has_" + key);
+                ed.remove("v_level_" + key);
+                ed.remove("v_dlg_" + key);
+                ed.remove("v_vol_" + key);
+            }
+        } else if (key != null) {
+            ed.putBoolean("v_has_" + key, true);
+            ed.putInt("v_level_" + key, soundLevelMode);
+            ed.putInt("v_dlg_" + key, soundDialogueBoostDb);
+            ed.putInt("v_vol_" + key, soundVolumeBoostDb);
+        }
+        ed.commit();
+
+        if (isPcmOnlyAudioFile()) return;
+
+        if (isAnySoundProcessingActive()) {
+            manualPassthroughOverride = false;
+            if (passthroughEnabled) {
+                autoSwitchedToPcmForSound = true;
+                android.widget.Toast.makeText(this, "Switched to PCM for Sound Modes", android.widget.Toast.LENGTH_SHORT).show();
+                switchPassthroughMode(false, "Switched to PCM for Sound Modes");
+            }
+        } else if (autoSwitchedToPcmForSound && !passthroughEnabled) {
+            autoSwitchedToPcmForSound = false;
+            android.widget.Toast.makeText(this, "Sound Modes Off — Restored PT", android.widget.Toast.LENGTH_SHORT).show();
+            switchPassthroughMode(true, "Sound Modes Off — Restored PT");
+        }
+    }
+
+    private void switchPassthroughMode(boolean targetPassthrough, String bannerText) {
+        passthroughEnabled = targetPassthrough;
+        if (buttonPassthrough != null) {
+            buttonPassthrough.setText(passthroughEnabled ? "PT" : "PCM");
+        }
+        if (bannerText != null && playerView != null) {
+            Utils.showText(playerView, bannerText, 2000);
+        }
+        if (haveMedia && player != null && !isPcmOnlyAudioFile()) {
+            saveVideoAudioPreference(true);
+            final Uri keptExtAudio = externalAudioUri;
+            final Uri keptExtSub = externalSubtitleUri;
+            final long resumePos = player.getCurrentPosition();
+            final boolean wasPlaying = player.isPlaying();
+            suppressResumeDialogOnce = true;
+            releasePlayer(true);
+            if (keptExtAudio != null) {
+                externalAudioUri = keptExtAudio;
+                externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                selectExternalAudioPending = true;
+            }
+            if (keptExtSub != null) {
+                externalSubtitleUri = keptExtSub;
+                externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+            }
+            initializePlayer();
+            if (player != null) {
+                if (resumePos > 0) {
+                    player.seekTo(resumePos);
+                }
+                if (wasPlaying) {
+                    player.play();
+                }
+            }
+        }
+    }
+
     private void showAudioTrackDialog() {
         if (player == null) return;
         final List<androidx.media3.common.Tracks.Group> groups = new ArrayList<>();
         final List<Integer> trackIndices = new ArrayList<>();
         final List<String> labels = new ArrayList<>();
         int selectedIndex = -1;
+
+        // First item: Sound Modes entry
+        labels.add("Sound Modes: " + getSoundModeSummary() + "  ▸");
 
         for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
             if (group.getType() == C.TRACK_TYPE_AUDIO) {
@@ -3949,7 +4065,7 @@ public class PlayerActivity extends Activity {
                     } else if (f.language != null && !f.language.isEmpty() && !"und".equalsIgnoreCase(f.language)) {
                         sb.append(new java.util.Locale(f.language).getDisplayLanguage());
                     } else {
-                        sb.append("Track ").append(labels.size() + 1);
+                        sb.append("Track ").append(groups.size() + 1);
                     }
                     if (f.channelCount > 0) {
                         sb.append(" • ").append(f.channelCount == 6 ? "5.1" : (f.channelCount == 8 ? "7.1" : (f.channelCount == 2 ? "2.0" : f.channelCount + "ch")));
@@ -3977,8 +4093,13 @@ public class PlayerActivity extends Activity {
         if (selectedIndex < 0) selectedIndex = labels.size() - 1;
 
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Audio Track")
+                .setTitle("Audio")
                 .setSingleChoiceItems(labels.toArray(new String[0]), selectedIndex, (dialog, which) -> {
+                    if (which == 0) {
+                        dialog.dismiss();
+                        showSoundModesDialog();
+                        return;
+                    }
                     audioRestoreLockUntilMs = 0L;
                     if (which == labels.size() - 1) {
                         if (trackSelector != null) {
@@ -3988,8 +4109,9 @@ public class PlayerActivity extends Activity {
                         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build());
                     } else {
+                        int trackPos = which - 1;
                         TrackSelectionOverride override = new TrackSelectionOverride(
-                                groups.get(which).getMediaTrackGroup(), trackIndices.get(which));
+                                groups.get(trackPos).getMediaTrackGroup(), trackIndices.get(trackPos));
                         if (trackSelector != null) {
                             trackSelector.setParameters(trackSelector.buildUponParameters()
                                     .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
@@ -4007,6 +4129,355 @@ public class PlayerActivity extends Activity {
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    private android.widget.TextView makeSoundLabel(String text, float d) {
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextColor(android.graphics.Color.parseColor("#90A4AE"));
+        tv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = (int) (10 * d);
+        lp.bottomMargin = (int) (4 * d);
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void showSoundModesDialog() {
+        final float d = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout root = new android.widget.LinearLayout(this);
+        root.setOrientation(android.widget.LinearLayout.VERTICAL);
+        root.setPadding((int) (18 * d), (int) (10 * d), (int) (18 * d), (int) (8 * d));
+
+        final int[] levelVals = new int[]{SOUND_LEVEL_OFF, SOUND_LEVEL_BALANCED, SOUND_LEVEL_NIGHT};
+        final String[] levelLabels = new String[]{"Off", "Balanced", "Night"};
+        final int[] dlgVals = new int[]{0, 2, 4, 6};
+        final String[] dlgLabels = new String[]{"Off", "+2 dB", "+4 dB", "+6 dB"};
+        final int[] volVals = new int[]{0, 3, 6};
+        final String[] volLabels = new String[]{"Off", "+3 dB", "+6 dB"};
+
+        final android.widget.TextView[] levelBtns = new android.widget.TextView[levelVals.length];
+        final android.widget.TextView[] dlgBtns = new android.widget.TextView[dlgVals.length];
+        final android.widget.TextView[] volBtns = new android.widget.TextView[volVals.length];
+
+        final Runnable updateChips = () -> {
+            for (int i = 0; i < levelVals.length; i++) {
+                boolean on = (soundLevelMode == levelVals[i]);
+                levelBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
+                levelBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            }
+            for (int i = 0; i < dlgVals.length; i++) {
+                boolean on = (soundDialogueBoostDb == dlgVals[i]);
+                dlgBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
+                dlgBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            }
+            for (int i = 0; i < volVals.length; i++) {
+                boolean on = (soundVolumeBoostDb == volVals[i]);
+                volBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
+                volBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
+            }
+        };
+
+        // Row 1: Leveling
+        root.addView(makeSoundLabel("Leveling (DRC & Channel Balance)", d));
+        android.widget.LinearLayout rowLevel = new android.widget.LinearLayout(this);
+        rowLevel.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        for (int i = 0; i < levelVals.length; i++) {
+            final int val = levelVals[i];
+            android.widget.TextView btn = makeSoundChip(levelLabels[i], d);
+            btn.setOnClickListener(v -> {
+                soundLevelMode = val;
+                saveAndApplySoundSettings();
+                updateChips.run();
+            });
+            levelBtns[i] = btn;
+            rowLevel.addView(btn);
+        }
+        root.addView(rowLevel);
+
+        // Row 2: Dialogue Boost
+        root.addView(makeSoundLabel("Dialogue Boost (Center Voices Only)", d));
+        android.widget.LinearLayout rowDlg = new android.widget.LinearLayout(this);
+        rowDlg.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        for (int i = 0; i < dlgVals.length; i++) {
+            final int val = dlgVals[i];
+            android.widget.TextView btn = makeSoundChip(dlgLabels[i], d);
+            btn.setOnClickListener(v -> {
+                soundDialogueBoostDb = val;
+                saveAndApplySoundSettings();
+                updateChips.run();
+            });
+            dlgBtns[i] = btn;
+            rowDlg.addView(btn);
+        }
+        root.addView(rowDlg);
+
+        // Row 3: Volume Boost
+        root.addView(makeSoundLabel("Volume Boost (Safe Limiter)", d));
+        android.widget.LinearLayout rowVol = new android.widget.LinearLayout(this);
+        rowVol.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        for (int i = 0; i < volVals.length; i++) {
+            final int val = volVals[i];
+            android.widget.TextView btn = makeSoundChip(volLabels[i], d);
+            btn.setOnClickListener(v -> {
+                soundVolumeBoostDb = val;
+                saveAndApplySoundSettings();
+                updateChips.run();
+            });
+            volBtns[i] = btn;
+            rowVol.addView(btn);
+        }
+        root.addView(rowVol);
+
+        // Row 4: Apply to all videos toggle + hint
+        android.widget.CheckBox cbGlobal = new android.widget.CheckBox(this);
+        cbGlobal.setText("Apply to all videos");
+        cbGlobal.setTextColor(android.graphics.Color.WHITE);
+        cbGlobal.setTextSize(14);
+        cbGlobal.setChecked(soundApplyGlobal);
+        cbGlobal.setFocusable(true);
+        android.widget.LinearLayout.LayoutParams cbLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        cbLp.topMargin = (int) (14 * d);
+        cbGlobal.setLayoutParams(cbLp);
+        cbGlobal.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            soundApplyGlobal = isChecked;
+            saveAndApplySoundSettings();
+        });
+        root.addView(cbGlobal);
+
+        android.widget.TextView tvHint = new android.widget.TextView(this);
+        tvHint.setText("ON: Keep for all videos (safe for next/prev). OFF: Current video only.");
+        tvHint.setTextSize(12);
+        tvHint.setTextColor(android.graphics.Color.parseColor("#B0BEC5"));
+        tvHint.setPadding((int) (6 * d), (int) (2 * d), 0, (int) (4 * d));
+        root.addView(tvHint);
+
+        updateChips.run();
+
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Sound Modes")
+                .setView(root)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Reset All", (d1, w) -> {
+                    soundLevelMode = SOUND_LEVEL_OFF;
+                    soundDialogueBoostDb = 0;
+                    soundVolumeBoostDb = 0;
+                    saveAndApplySoundSettings();
+                })
+                .create();
+
+        dialog.setOnShowListener(dlg -> {
+            int focusIdx = Math.max(0, Math.min(levelBtns.length - 1, soundLevelMode));
+            levelBtns[focusIdx].requestFocus();
+        });
+        dialog.show();
+    }
+
+    private android.widget.TextView makeSoundChip(String label, float density) {
+        android.widget.TextView btn = new android.widget.TextView(this);
+        btn.setText(label);
+        btn.setTextSize(14);
+        btn.setGravity(android.view.Gravity.CENTER);
+        btn.setPadding((int) (14 * density), (int) (9 * density), (int) (14 * density), (int) (9 * density));
+        btn.setBackgroundResource(R.drawable.tv_item_bg);
+        btn.setFocusable(true);
+        btn.setClickable(true);
+        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, (int) (8 * density), 0);
+        btn.setLayoutParams(lp);
+        return btn;
+    }
+
+    private final class SoundModeAudioProcessor extends androidx.media3.common.audio.BaseAudioProcessor {
+        private static final float INV_32768 = 1.0f / 32768.0f;
+        private float env = 0f;
+        private float hpAlpha = 0.987f;
+        private float hpPrevInL = 0f, hpPrevOutL = 0f;
+        private float hpPrevInR = 0f, hpPrevOutR = 0f;
+        private float atkBalanced = 0.9986f, relBalanced = 0.99995f;
+        private float atkNight = 0.9974f, relNight = 0.99994f;
+
+        @Override
+        protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
+            if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
+                return AudioFormat.NOT_SET;
+            }
+            int sr = inputAudioFormat.sampleRate > 0 ? inputAudioFormat.sampleRate : 48000;
+            float rc = 1.0f / (2.0f * (float) Math.PI * 100.0f);
+            float dt = 1.0f / sr;
+            hpAlpha = rc / (rc + dt);
+            atkBalanced = (float) Math.exp(-1.0 / (0.015 * sr));
+            relBalanced = (float) Math.exp(-1.0 / (0.400 * sr));
+            atkNight = (float) Math.exp(-1.0 / (0.008 * sr));
+            relNight = (float) Math.exp(-1.0 / (0.350 * sr));
+            int outCh = inputAudioFormat.channelCount == 1 ? 1 : 2;
+            return new AudioFormat(sr, outCh, C.ENCODING_PCM_16BIT);
+        }
+
+        @Override
+        protected void onFlush() {
+            env = 0f;
+            hpPrevInL = hpPrevOutL = 0f;
+            hpPrevInR = hpPrevOutR = 0f;
+        }
+
+        @Override
+        protected void onReset() {
+            onFlush();
+        }
+
+        private float softLimit(float x) {
+            float ax = Math.abs(x);
+            if (ax <= 0.75f) return x;
+            float excess = ax - 0.75f;
+            float limited = 0.75f + (0.22f * excess) / (0.22f + excess);
+            return x < 0f ? -limited : limited;
+        }
+
+        @Override
+        public void queueInput(java.nio.ByteBuffer inputBuffer) {
+            int inCh = inputAudioFormat.channelCount;
+            int outCh = outputAudioFormat.channelCount;
+            int frames = inputBuffer.remaining() / (inCh * 2);
+            if (frames <= 0) return;
+
+            final int lvl = soundLevelMode;
+            final int dlgDb = soundDialogueBoostDb;
+            final int volDb = soundVolumeBoostDb;
+            final boolean active = (lvl != SOUND_LEVEL_OFF || dlgDb > 0 || volDb > 0);
+
+            java.nio.ByteBuffer out = replaceOutputBuffer(frames * outCh * 2);
+
+            // Bit-exact fast bypass when all modes are Off and channel count already matches
+            if (!active && inCh == outCh) {
+                int bytes = frames * inCh * 2;
+                int oldLimit = inputBuffer.limit();
+                inputBuffer.limit(inputBuffer.position() + bytes);
+                out.put(inputBuffer);
+                inputBuffer.limit(oldLimit);
+                out.flip();
+                return;
+            }
+
+            final float dlgLin = dlgDb > 0 ? (float) Math.pow(10.0, dlgDb / 20.0) : 1.0f;
+            final float volLin = volDb > 0 ? (float) Math.pow(10.0, volDb / 20.0) : 1.0f;
+
+            // Channel weights for 5.1 / 7.1 -> 2.0
+            final float wLR, wC, wSur, wLfe;
+            if (!active) {
+                wLR = 0.70f; wC = 0.50f; wSur = 0.38f; wLfe = 0.20f;
+            } else if (lvl == SOUND_LEVEL_BALANCED) {
+                wLR = 0.65f; wC = 0.72f * dlgLin; wSur = 0.32f; wLfe = 0.18f;
+            } else if (lvl == SOUND_LEVEL_NIGHT) {
+                wLR = 0.55f; wC = 0.80f * dlgLin; wSur = 0.22f; wLfe = 0.05f;
+            } else {
+                wLR = 0.70f; wC = 0.58f * dlgLin; wSur = 0.40f; wLfe = 0.20f;
+            }
+
+            // Mid/Side weights for 2.0 Stereo
+            final float midGain = (lvl == SOUND_LEVEL_NIGHT ? 1.15f : (lvl == SOUND_LEVEL_BALANCED ? 1.08f : 1.0f)) * dlgLin;
+            final float sideGain = (lvl == SOUND_LEVEL_NIGHT ? 0.70f : (lvl == SOUND_LEVEL_BALANCED ? 0.85f : (dlgDb > 0 ? 0.90f : 1.0f)));
+
+            for (int i = 0; i < frames; i++) {
+                float l, r;
+                if (inCh == 1) {
+                    l = inputBuffer.getShort() * INV_32768 * dlgLin;
+                    r = l;
+                } else if (inCh == 2) {
+                    float fl = inputBuffer.getShort() * INV_32768;
+                    float fr = inputBuffer.getShort() * INV_32768;
+                    if (active) {
+                        float mid = 0.5f * (fl + fr) * midGain;
+                        float side = 0.5f * (fl - fr) * sideGain;
+                        l = mid + side;
+                        r = mid - side;
+                    } else {
+                        l = fl;
+                        r = fr;
+                    }
+                } else {
+                    float fl = inputBuffer.getShort() * INV_32768;
+                    float fr = inputBuffer.getShort() * INV_32768;
+                    float fc = inputBuffer.getShort() * INV_32768;
+                    float lfe = inCh >= 4 ? inputBuffer.getShort() * INV_32768 : 0f;
+                    float sl = 0f, sr = 0f, bl = 0f, br = 0f;
+                    if (inCh == 5) {
+                        sl = inputBuffer.getShort() * INV_32768;
+                        sr = sl;
+                    } else if (inCh == 6) {
+                        sl = inputBuffer.getShort() * INV_32768;
+                        sr = inputBuffer.getShort() * INV_32768;
+                    } else if (inCh == 7) {
+                        bl = inputBuffer.getShort() * INV_32768;
+                        sl = inputBuffer.getShort() * INV_32768;
+                        sr = inputBuffer.getShort() * INV_32768;
+                    } else if (inCh >= 8) {
+                        bl = inputBuffer.getShort() * INV_32768;
+                        br = inputBuffer.getShort() * INV_32768;
+                        sl = inputBuffer.getShort() * INV_32768;
+                        sr = inputBuffer.getShort() * INV_32768;
+                        for (int c = 8; c < inCh; c++) inputBuffer.getShort();
+                    }
+                    l = fl * wLR + fc * wC + sl * wSur + bl * (wSur * 0.7f) + lfe * wLfe;
+                    r = fr * wLR + fc * wC + sr * wSur + br * (wSur * 0.7f) + lfe * wLfe;
+                }
+
+                // Night Mode 100 Hz high-pass filter (removes bedroom bass rumble)
+                if (lvl == SOUND_LEVEL_NIGHT) {
+                    float yL = hpAlpha * (hpPrevOutL + l - hpPrevInL);
+                    hpPrevInL = l;
+                    hpPrevOutL = yL;
+                    l = yL;
+                    if (outCh == 2) {
+                        float yR = hpAlpha * (hpPrevOutR + r - hpPrevInR);
+                        hpPrevInR = r;
+                        hpPrevOutR = yR;
+                        r = yR;
+                    }
+                }
+
+                // Smooth DRC with noise-gate floor (zero hiss, zero pumping)
+                if (lvl == SOUND_LEVEL_BALANCED) {
+                    float peak = Math.max(Math.abs(l), Math.abs(r));
+                    float coeff = (peak > env) ? atkBalanced : relBalanced;
+                    env = coeff * env + (1.0f - coeff) * peak;
+                    float gate = Math.max(0f, Math.min(1f, (env - 0.004f) / 0.016f));
+                    float makeup = 1.0f + 0.45f * gate;
+                    float comp = (env > 0.25f) ? ((0.25f + (env - 0.25f) / 3.0f) / env) : 1.0f;
+                    float g = comp * makeup;
+                    l *= g;
+                    r *= g;
+                } else if (lvl == SOUND_LEVEL_NIGHT) {
+                    float peak = Math.max(Math.abs(l), Math.abs(r));
+                    float coeff = (peak > env) ? atkNight : relNight;
+                    env = coeff * env + (1.0f - coeff) * peak;
+                    float gate = Math.max(0f, Math.min(1f, (env - 0.004f) / 0.016f));
+                    float makeup = 1.0f + 1.00f * gate;
+                    float comp = (env > 0.16f) ? ((0.16f + (env - 0.16f) / 6.0f) / env) : 1.0f;
+                    float g = comp * makeup;
+                    l *= g;
+                    r *= g;
+                }
+
+                // Safe Volume Boost + C1 Soft Limiter
+                l = softLimit(l * volLin);
+                if (outCh == 1) {
+                    out.putShort((short) Math.max(-32768, Math.min(32767, (int) (l * 32767.0f))));
+                } else {
+                    r = softLimit(r * volLin);
+                    out.putShort((short) Math.max(-32768, Math.min(32767, (int) (l * 32767.0f))));
+                    out.putShort((short) Math.max(-32768, Math.min(32767, (int) (r * 32767.0f))));
+                }
+            }
+            out.flip();
+        }
     }
     
     private String getResumeKey(Uri uri) {
