@@ -365,9 +365,6 @@ public class TvHomeActivity extends Activity {
                     case NetworkBrowser.TYPE_ADD_SERVER:
                         showAddServerDialog();
                         break;
-                    case NetworkBrowser.TYPE_ADD_SERVER:
-                        showAddServerDialog();
-                        break;
                     case TYPE_REFRESH_NETWORK:
                         loadNetworkHub();
                         if (tvList != null) tvList.scrollToPosition(0);
