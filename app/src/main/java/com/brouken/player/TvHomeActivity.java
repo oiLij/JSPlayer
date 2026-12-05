@@ -104,6 +104,7 @@ public class TvHomeActivity extends Activity {
         }
     }
 
+    private static final int TYPE_REFRESH_NETWORK = 9901;
     private int hubScanGen = 0;
 
     private void loadNetworkHub() {
@@ -136,7 +137,7 @@ public class TvHomeActivity extends Activity {
             }
         });
 
-        // 2. SMB & FTP mDNS scan (filtered by live TCP reachability to drop stale Android mDNS cache)
+        // 2. SMB & FTP mDNS scan (filtered by 800 ms live TCP check to drop stale OS cache)
         networkBrowser.startMdnsDiscovery(this, item -> {
             if (scanGen != hubScanGen || item == null || item.host == null) return;
             final String key = item.protocol + ":" + item.host + ":" + item.port;
@@ -176,7 +177,8 @@ public class TvHomeActivity extends Activity {
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "[Link] Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "[+] Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
         list.addAll(NetworkBrowser.getSavedServers(this));
-
+        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "[↻] Refresh Network", null, null, null, 0, null, null, null, false));
+       
         adapter.setItems(list);
     }
 
@@ -299,26 +301,8 @@ public class TvHomeActivity extends Activity {
             tvHeader.setText("Network");
             refreshHubList();
         } else {
-            android.app.AlertDialog exitDialog = new android.app.AlertDialog.Builder(this)
-                    .setTitle("Exit JSPlayer?")
-                    .setMessage("Close app completely and refresh network servers on next launch?")
-                    .setPositiveButton("Exit", (d, w) -> {
-                        PlayerActivity.stopBackgroundAudio();
-                        finishAffinity();
-                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                            android.os.Process.killProcess(android.os.Process.myPid());
-                            System.exit(0);
-                        }, 100);
-                    })
-                    .setNegativeButton("Cancel", null)
-                    .create();
-            exitDialog.setOnShowListener(d -> {
-                android.widget.Button exitBtn = exitDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-                if (exitBtn != null) {
-                    exitBtn.requestFocus();
-                }
-            });
-            exitDialog.show();
+            PlayerActivity.stopBackgroundAudio();
+            super.onBackPressed();
         }
     }
 
@@ -380,6 +364,13 @@ public class TvHomeActivity extends Activity {
                         break;
                     case NetworkBrowser.TYPE_ADD_SERVER:
                         showAddServerDialog();
+                        break;
+                    case NetworkBrowser.TYPE_ADD_SERVER:
+                        showAddServerDialog();
+                        break;
+                    case TYPE_REFRESH_NETWORK:
+                        loadNetworkHub();
+                        if (tvList != null) tvList.scrollToPosition(0);
                         break;
                     case NetworkBrowser.TYPE_DLNA_SERVER:
                     case NetworkBrowser.TYPE_SMB_SERVER:
