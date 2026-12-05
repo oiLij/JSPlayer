@@ -3622,7 +3622,26 @@ public class PlayerActivity extends Activity {
     }
 
     public static boolean isBackgroundAudioPlaying() {
-        return player != null && player.isPlaying();
+        if (player == null || !player.isPlaying()) return false;
+        Uri uri = getBackgroundAudioUri();
+        if (uri == null) return false;
+        String check = uri.toString().toLowerCase(java.util.Locale.US);
+        int q = check.indexOf('?');
+        if (q >= 0) check = check.substring(0, q);
+        if (hasAudioExt(check)) return true;
+        if (player.getCurrentMediaItem() != null
+                && player.getCurrentMediaItem().mediaMetadata != null
+                && player.getCurrentMediaItem().mediaMetadata.title != null) {
+            String title = player.getCurrentMediaItem().mediaMetadata.title.toString().toLowerCase(java.util.Locale.US);
+            if (hasAudioExt(title)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasAudioExt(String s) {
+        return s.endsWith(".mp3") || s.endsWith(".flac") || s.endsWith(".m4a")
+                || s.endsWith(".aac") || s.endsWith(".wav") || s.endsWith(".ogg")
+                || s.endsWith(".opus") || s.endsWith(".alac") || s.endsWith(".wma");
     }
 
     public static Uri getBackgroundAudioUri() {
