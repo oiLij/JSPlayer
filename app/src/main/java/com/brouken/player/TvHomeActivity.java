@@ -104,17 +104,24 @@ public class TvHomeActivity extends Activity {
         }
     }
 
+    private int hubScanGen = 0;
+
     private void loadNetworkHub() {
+        final int scanGen = ++hubScanGen;
         activeServer = null;
         pathStack.clear();
         titleStack.clear();
         discoveredItems.clear();
         discoveredKeys.clear();
+        if (networkBrowser != null) {
+            networkBrowser.stopMdnsDiscovery();
+        }
         tvHeader.setText("Network (Scanning LAN...)");
         refreshHubList();
 
         // 1. DLNA SSDP scan
         DlnaBrowser.discoverServers(items -> {
+            if (scanGen != hubScanGen) return;
             for (DlnaBrowser.DlnaItem d : items) {
                 String key = "dlna:" + d.url;
                 if (discoveredKeys.add(key)) {
@@ -129,18 +136,33 @@ public class TvHomeActivity extends Activity {
             }
         });
 
-        // 2. SMB & FTP mDNS scan
+        // 2. SMB & FTP mDNS scan (filtered by live TCP reachability to drop stale Android mDNS cache)
         networkBrowser.startMdnsDiscovery(this, item -> {
-            String key = item.protocol + ":" + item.host + ":" + item.port;
-            if (discoveredKeys.add(key)) {
-                discoveredItems.add(item);
-                if (activeServer == null) {
-                    refreshHubList();
+            if (scanGen != hubScanGen || item == null || item.host == null) return;
+            final String key = item.protocol + ":" + item.host + ":" + item.port;
+            final int checkPort = item.port > 0 ? item.port
+                    : ("smb".equalsIgnoreCase(item.protocol) ? 445 : 21);
+            new Thread(() -> {
+                boolean reachable = false;
+                try (java.net.Socket s = new java.net.Socket()) {
+                    s.connect(new java.net.InetSocketAddress(item.host, checkPort), 800);
+                    reachable = true;
+                } catch (Exception ignored) {
                 }
-            }
+                if (reachable) {
+                    runOnUiThread(() -> {
+                        if (scanGen == hubScanGen && discoveredKeys.add(key)) {
+                            discoveredItems.add(item);
+                            if (activeServer == null) {
+                                refreshHubList();
+                            }
+                        }
+                    });
+                }
+            }).start();
         });
     }
-
+    
     private void refreshHubList() {
         List<NetworkBrowser.NetItem> list = new ArrayList<>();
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "DISCOVERED ON LAN", null, null, null, 0, null, null, null, false));
