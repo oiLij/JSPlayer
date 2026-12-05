@@ -3718,10 +3718,32 @@ public class PlayerActivity extends Activity {
         return getIntent() != null ? getIntent().getData() : null;
     }
 
+    private boolean isCurrentAudioTrackPassthrough() {
+        if (!passthroughEnabled || player == null) return false;
+        Format af = player.getAudioFormat();
+        if (af == null) {
+            for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
+                if (group.getType() == C.TRACK_TYPE_AUDIO) {
+                    for (int i = 0; i < group.length; i++) {
+                        if (group.isTrackSelected(i)) {
+                            af = group.getTrackFormat(i);
+                            break;
+                        }
+                    }
+                }
+                if (af != null) break;
+            }
+        }
+        if (af == null || af.sampleMimeType == null) return false;
+        String mime = af.sampleMimeType.toLowerCase(java.util.Locale.US);
+        return mime.contains("ac3") || mime.contains("eac3") || mime.contains("ac4")
+                || mime.contains("true-hd") || mime.contains("dts");
+    }
+
     private void showQuickSettingsDialog() {
         if (player == null) return;
         float curSpeed = player.getPlaybackParameters().speed;
-        boolean speedLocked = passthroughEnabled && !isPcmOnlyAudioFile();
+        boolean speedLocked = isCurrentAudioTrackPassthrough();
         String speedLabel = speedLocked
                 ? "Playback Speed (Locked in PT)"
                 : String.format(java.util.Locale.US, "Playback Speed (%.2fx)", curSpeed);
@@ -3734,7 +3756,7 @@ public class PlayerActivity extends Activity {
                         if (speedLocked) {
                             android.app.AlertDialog lockDialog = new android.app.AlertDialog.Builder(this)
                                     .setTitle("Playback Speed Locked")
-                                    .setMessage("Playback speed requires PCM audio mode.\n\nSwitch from PT to PCM on the player bar first.")
+                                    .setMessage("Playback speed requires PCM mode for Dolby/DTS tracks.\n\nSwitch from PT to PCM on the player bar first.")
                                     .setPositiveButton("OK", null)
                                     .create();
                             lockDialog.setOnShowListener(ld -> {
@@ -3956,7 +3978,8 @@ public class PlayerActivity extends Activity {
         final android.widget.EditText input = new android.widget.EditText(this);
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         input.setSingleLine(true);
-        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         input.setHint("0.10 - 4.00 (e.g. 1.21)");
         input.setText(String.format(java.util.Locale.US, "%.2f", currentSpeed[0]));
         input.setSelection(0, input.getText().length());
@@ -3965,37 +3988,71 @@ public class PlayerActivity extends Activity {
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Custom Speed (0.10x – 4.00x)")
                 .setView(container)
-                .setPositiveButton("Apply", (d, w) -> {
-                    String raw = input.getText().toString().trim().replace("x", "").replace("X", "");
-                    try {
-                        float parsed = Float.parseFloat(raw);
-                        if (parsed < 0.10f || parsed > 4.00f) {
-                            android.widget.Toast.makeText(this, "Enter a speed between 0.10 and 4.00", android.widget.Toast.LENGTH_SHORT).show();
-                            return;
-                        }
-                        currentSpeed[0] = clampPlaybackSpeed(parsed);
-                        applyPlaybackSpeed(currentSpeed[0]);
-                        onUpdated.run();
-                    } catch (Exception e) {
-                        android.widget.Toast.makeText(this, "Invalid speed value", android.widget.Toast.LENGTH_SHORT).show();
-                    }
-                })
+                .setPositiveButton("Apply", null)
                 .setNegativeButton("Cancel", null)
                 .create();
+
+        final Runnable commitSpeed = () -> {
+            String raw = input.getText().toString().trim().replace("x", "").replace("X", "");
+            try {
+                float parsed = Float.parseFloat(raw);
+                if (parsed < 0.10f || parsed > 4.00f) {
+                    android.widget.Toast.makeText(this, "Enter a speed between 0.10 and 4.00", android.widget.Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                currentSpeed[0] = clampPlaybackSpeed(parsed);
+                applyPlaybackSpeed(currentSpeed[0]);
+                onUpdated.run();
+                dialog.dismiss();
+            } catch (Exception e) {
+                android.widget.Toast.makeText(this, "Invalid speed value", android.widget.Toast.LENGTH_SHORT).show();
+            }
+        };
 
         dialog.setOnShowListener(d -> {
             final android.widget.Button applyBtn = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
             if (applyBtn != null) {
-                applyBtn.requestFocus();
+                if (applyBtn.getId() == View.NO_ID) {
+                    applyBtn.setId(View.generateViewId());
+                }
+                input.setNextFocusDownId(applyBtn.getId());
+                applyBtn.setOnClickListener(v -> commitSpeed.run());
             }
+
             input.setOnEditorActionListener((v, actionId, event) -> {
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE && applyBtn != null) {
-                    applyBtn.requestFocus();
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO
+                        || actionId == android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
+                        || (event != null && event.getAction() == KeyEvent.ACTION_DOWN
+                        && (event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        || event.getKeyCode() == KeyEvent.KEYCODE_NUMPAD_ENTER))) {
+                    commitSpeed.run();
                     return true;
                 }
                 return false;
             });
+
+            input.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() == KeyEvent.ACTION_UP
+                        && (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+                    commitSpeed.run();
+                    return true;
+                }
+                return false;
+            });
+
+            input.requestFocus();
+            input.setSelection(0, input.getText().length());
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) {
+                input.post(() -> imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
+            }
         });
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
         dialog.show();
     }
 
@@ -4145,46 +4202,102 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    private String resolveTrackLanguageName(String langCode) {
+        if (langCode == null || langCode.trim().isEmpty() || "und".equalsIgnoreCase(langCode.trim())) {
+            return "";
+        }
+        String code = langCode.trim();
+        java.util.Locale loc = java.util.Locale.forLanguageTag(code);
+        String display = loc.getDisplayLanguage(java.util.Locale.ENGLISH);
+        if (display == null || display.isEmpty() || display.equalsIgnoreCase(code)) {
+            loc = new java.util.Locale(code);
+            display = loc.getDisplayLanguage(java.util.Locale.ENGLISH);
+        }
+        return display != null ? display : "";
+    }
+
+    private CharSequence formatTwoLineItem(String line1, String line2, int subColor) {
+        android.text.SpannableStringBuilder ssb = new android.text.SpannableStringBuilder(line1);
+        if (line2 != null && !line2.isEmpty()) {
+            int start = ssb.length();
+            ssb.append("\n").append(line2);
+            ssb.setSpan(new android.text.style.RelativeSizeSpan(0.82f), start, ssb.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ssb.setSpan(new android.text.style.ForegroundColorSpan(subColor), start, ssb.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return ssb;
+    }
+
     private void showAudioTrackDialog() {
         if (player == null) return;
         final List<androidx.media3.common.Tracks.Group> groups = new ArrayList<>();
         final List<Integer> trackIndices = new ArrayList<>();
-        final List<String> labels = new ArrayList<>();
+        final List<CharSequence> labels = new ArrayList<>();
         int selectedIndex = -1;
 
         // First item: Sound Modes entry
-        labels.add("Sound Modes: " + getSoundModeSummary() + "  ▸");
+        int soundSubColor = isAnySoundProcessingActive()
+                ? android.graphics.Color.parseColor("#4FC3F7")
+                : android.graphics.Color.parseColor("#B0BEC5");
+        labels.add(formatTwoLineItem("Sound Modes  ▸", getSoundModeSummary(), soundSubColor));
 
         for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
             if (group.getType() == C.TRACK_TYPE_AUDIO) {
                 for (int i = 0; i < group.length; i++) {
                     Format f = group.getTrackFormat(i);
-                    StringBuilder sb = new StringBuilder();
-                    if (f.label != null && !f.label.isEmpty()) {
-                        sb.append(f.label);
-                    } else if (f.language != null && !f.language.isEmpty() && !"und".equalsIgnoreCase(f.language)) {
-                        sb.append(new java.util.Locale(f.language).getDisplayLanguage());
+                    String rawLabel = f.label != null ? f.label.trim() : "";
+                    String langName = resolveTrackLanguageName(f.language);
+
+                    String titleLine;
+                    boolean showLangInSub = false;
+                    if (!rawLabel.isEmpty()) {
+                        titleLine = rawLabel;
+                        showLangInSub = !langName.isEmpty()
+                                && !rawLabel.toLowerCase(java.util.Locale.US)
+                                        .contains(langName.toLowerCase(java.util.Locale.US));
+                    } else if (!langName.isEmpty()) {
+                        titleLine = langName;
                     } else {
-                        sb.append("Track ").append(groups.size() + 1);
+                        titleLine = "Track " + (groups.size() + 1);
                     }
-                    if (f.channelCount > 0) {
-                        sb.append(" • ").append(f.channelCount == 6 ? "5.1" : (f.channelCount == 8 ? "7.1" : (f.channelCount == 2 ? "2.0" : f.channelCount + "ch")));
+
+                    StringBuilder sub = new StringBuilder();
+                    if (showLangInSub) {
+                        sub.append(langName);
                     }
                     if (f.sampleMimeType != null) {
                         String mime = f.sampleMimeType.toLowerCase(java.util.Locale.US);
-                        if (mime.contains("eac3")) sb.append(" • E-AC-3");
-                        else if (mime.contains("ac3")) sb.append(" • AC-3");
-                        else if (mime.contains("mp4a")) sb.append(" • AAC");
-                        else if (mime.contains("flac")) sb.append(" • FLAC");
-                        else if (mime.contains("opus")) sb.append(" • Opus");
-                        else if (mime.contains("dts")) sb.append(" • DTS");
+                        String codec = null;
+                        if (mime.contains("eac3")) codec = "E-AC-3";
+                        else if (mime.contains("ac3")) codec = "AC-3";
+                        else if (mime.contains("ac4")) codec = "AC-4";
+                        else if (mime.contains("true-hd")) codec = "TrueHD";
+                        else if (mime.contains("mp4a")) codec = "AAC";
+                        else if (mime.contains("flac")) codec = "FLAC";
+                        else if (mime.contains("opus")) codec = "Opus";
+                        else if (mime.contains("vorbis")) codec = "Vorbis";
+                        else if (mime.contains("mpeg")) codec = "MP3";
+                        else if (mime.contains("dts")) codec = "DTS";
+                        if (codec != null) {
+                            if (sub.length() > 0) sub.append(" • ");
+                            sub.append(codec);
+                        }
                     }
+                    if (f.channelCount > 0) {
+                        if (sub.length() > 0) sub.append(" • ");
+                        sub.append(f.channelCount == 6 ? "5.1"
+                                : (f.channelCount == 8 ? "7.1"
+                                : (f.channelCount == 2 ? "2.0"
+                                : (f.channelCount == 1 ? "Mono" : f.channelCount + "ch"))));
+                    }
+
                     if (group.isTrackSelected(i)) {
                         selectedIndex = labels.size();
                     }
                     groups.add(group);
                     trackIndices.add(i);
-                    labels.add(sb.toString());
+                    labels.add(formatTwoLineItem(titleLine, sub.toString(), android.graphics.Color.parseColor("#B0BEC5")));
                 }
             }
         }
@@ -4194,7 +4307,7 @@ public class PlayerActivity extends Activity {
 
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Audio")
-                .setSingleChoiceItems(labels.toArray(new String[0]), selectedIndex, (dialog, which) -> {
+                .setSingleChoiceItems(labels.toArray(new CharSequence[0]), selectedIndex, (dialog, which) -> {
                     if (which == 0) {
                         dialog.dismiss();
                         showSoundModesDialog();
@@ -4230,7 +4343,7 @@ public class PlayerActivity extends Activity {
                 .setNegativeButton("Cancel", null)
                 .show();
     }
-
+    
     private android.widget.TextView makeSoundLabel(String text, float d) {
         android.widget.TextView tv = new android.widget.TextView(this);
         tv.setText(text);
