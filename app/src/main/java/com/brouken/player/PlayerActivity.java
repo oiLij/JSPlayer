@@ -2091,7 +2091,6 @@ public class PlayerActivity extends Activity {
 
     private class PlayerListener implements Player.Listener {
         @Override
-        @Override
         public void onPositionDiscontinuity(
                 androidx.media3.common.Player.PositionInfo oldPosition,
                 androidx.media3.common.Player.PositionInfo newPosition,
