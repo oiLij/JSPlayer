@@ -207,6 +207,11 @@ public class PlayerActivity extends Activity {
     private boolean autoSwitchedToPcmForSound = false;
     private boolean manualPassthroughOverride = false;
     private String lastSoundMediaKey = null;
+    private boolean speedApplyGlobal = false;
+    private String lastSpeedMediaKey = null;
+    private String lastDelayMediaKey = null;
+    private int networkRetryCount = 0;
+    private static final int MAX_NETWORK_RETRIES = 2;
     private TextView buttonSync;
     private long audioDelayMs = 0;
     private Uri externalAudioUri = null;
@@ -834,6 +839,8 @@ public class PlayerActivity extends Activity {
             safelyStartActivityForResult(new Intent(Settings.ACTION_CAPTIONING_SETTINGS), REQUEST_SYSTEM_CAPTIONS);
             return true;
         });
+        
+        exoSubtitle.setOnClickListener(v -> showSubtitleTrackDialog());
 
         updateButtons(false);
 
@@ -2345,6 +2352,9 @@ public class PlayerActivity extends Activity {
                     if (externalAudioUri == null) {
                         restoreVideoAudioTrackSelection();
                     }
+                    if (externalSubtitleUri == null) {
+                        restoreVideoSubtitleTrackSelection();
+                    }    
                     if (selectExternalAudioPending || externalAudioUri != null) {
                         selectExternalAudioPending = false;
                         ExternalAudioHelper.selectLastAudioTrack(player, trackSelector);
@@ -2395,9 +2405,37 @@ public class PlayerActivity extends Activity {
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
-                    releasePlayer(false);
-                    return;
-                }
+                 if (isNetworkUri && haveMedia && networkRetryCount < MAX_NETWORK_RETRIES) {
+                     networkRetryCount++;
+                     final long resumePos = player != null ? player.getCurrentPosition() : 0L;
+                     final boolean wasPlaying = player != null && player.getPlayWhenReady();
+                     final Uri keptExtAudio = externalAudioUri;
+                     final Uri keptExtSub = externalSubtitleUri;
+                     Utils.showText(playerView, "Network drop — reconnecting (" + networkRetryCount + "/" + MAX_NETWORK_RETRIES + ")...", 2000);
+                     new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                         if (isFinishing() || isDestroyed()) return;
+                         suppressResumeDialogOnce = true;
+                         releasePlayer(true);
+                         if (keptExtAudio != null) {
+                             externalAudioUri = keptExtAudio;
+                             externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                             selectExternalAudioPending = true;
+                         }
+                         if (keptExtSub != null) {
+                             externalSubtitleUri = keptExtSub;
+                             externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                         }
+                         initializePlayer();
+                         if (player != null) {
+                             if (resumePos > 0) player.seekTo(resumePos);
+                             if (wasPlaying) player.play();
+                         }
+                     }, 1200);
+                     return;
+                 }
+                 releasePlayer(false);
+                 return;
+             }
                 if (controllerVisible && controllerVisibleFully) {
                     showError(exoPlaybackException);
                 } else {
@@ -3234,6 +3272,7 @@ public class PlayerActivity extends Activity {
         aMinus.setOnClickListener(v -> {
             audioDelayMs -= 50;
             audioStatus.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
+            saveVideoSyncDelays();
         });
 
         Button aReset = new Button(this);
@@ -3241,6 +3280,7 @@ public class PlayerActivity extends Activity {
         aReset.setOnClickListener(v -> {
             audioDelayMs = 0;
             audioStatus.setText("Audio Delay: 0 ms");
+            saveVideoSyncDelays();
         });
 
         Button aPlus = new Button(this);
@@ -3248,6 +3288,7 @@ public class PlayerActivity extends Activity {
         aPlus.setOnClickListener(v -> {
             audioDelayMs += 50;
             audioStatus.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
+            saveVideoSyncDelays();
         });
 
         audioRow.addView(aMinus);
@@ -3297,11 +3338,33 @@ public class PlayerActivity extends Activity {
                 .setTitle("Audio & Subtitle Sync")
                 .setView(layout)
                 .setPositiveButton("Done", (d, w) -> {
+                    saveVideoSyncDelays();
                     if (subtitleDelayMs != initialSubDelay && haveMedia && player != null) {
-                        boolean wasPlaying = player.isPlaying();
-                        savePlayer();
-                        restorePlayState = wasPlaying;
+                        saveVideoAudioPreference(true);
+                        final Uri keptExtAudio = externalAudioUri;
+                        final Uri keptExtSub = externalSubtitleUri;
+                        final long resumePos = player.getCurrentPosition();
+                        final boolean wasPlaying = player.isPlaying();
+                        suppressResumeDialogOnce = true;
+                        releasePlayer(true);
+                        if (keptExtAudio != null) {
+                            externalAudioUri = keptExtAudio;
+                            externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                            selectExternalAudioPending = true;
+                        }
+                        if (keptExtSub != null) {
+                            externalSubtitleUri = keptExtSub;
+                            externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                        }
                         initializePlayer();
+                        if (player != null) {
+                            if (resumePos > 0) {
+                                player.seekTo(resumePos);
+                            }
+                            if (wasPlaying) {
+                                player.play();
+                            }
+                        }
                     }
                 })
                 .show();
@@ -3787,6 +3850,12 @@ public class PlayerActivity extends Activity {
         if (mPrefs != null) {
             mPrefs.speed = clamped;
         }
+        if (speedApplyGlobal) {
+            getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE)
+                    .edit()
+                    .putFloat("g_speed", clamped)
+                    .commit();
+        }
     }
 
     private void showPlaybackSpeedDialog() {
@@ -3943,6 +4012,34 @@ public class PlayerActivity extends Activity {
 
         root.addView(customRow, customRowLp);
         root.addView(presetRow, presetRowLp);
+        android.widget.CheckBox cbSpeedGlobal = new android.widget.CheckBox(this);
+        cbSpeedGlobal.setText("Apply to all videos");
+        cbSpeedGlobal.setTextColor(android.graphics.Color.WHITE);
+        cbSpeedGlobal.setTextSize(14);
+        cbSpeedGlobal.setChecked(speedApplyGlobal);
+        cbSpeedGlobal.setFocusable(true);
+        android.widget.LinearLayout.LayoutParams cbSpLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        cbSpLp.topMargin = (int) (14 * density);
+        cbSpeedGlobal.setLayoutParams(cbSpLp);
+        cbSpeedGlobal.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            speedApplyGlobal = isChecked;
+            android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE).edit();
+            ed.putBoolean("speed_apply_global", isChecked);
+            if (isChecked) {
+                ed.putFloat("g_speed", currentSpeed[0]);
+            }
+            ed.commit();
+        });
+        root.addView(cbSpeedGlobal);
+
+        android.widget.TextView speedScopeHint = new android.widget.TextView(this);
+        speedScopeHint.setText("OFF: This video only (resets to 1.00x on next video). ON: Keep across all videos.");
+        speedScopeHint.setTextSize(11);
+        speedScopeHint.setTextColor(android.graphics.Color.parseColor("#B0BEC5"));
+        speedScopeHint.setGravity(android.view.Gravity.CENTER);
+        root.addView(speedScopeHint);
         root.addView(hint, hintLp);
 
         updateUi.run();
@@ -4094,9 +4191,51 @@ public class PlayerActivity extends Activity {
         return sb.toString();
     }
 
+    private void updateSyncButtonLabel() {
+        if (buttonSync == null) return;
+        if (audioDelayMs != 0) {
+            buttonSync.setText((audioDelayMs > 0 ? "+" : "") + audioDelayMs);
+        } else if (subtitleDelayMs != 0) {
+            buttonSync.setText("Sync*");
+        } else {
+            buttonSync.setText("Sync");
+        }
+    }
+
+    private void saveVideoSyncDelays() {
+        String key = getAudioPrefKey();
+        if (key == null) return;
+        getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE)
+                .edit()
+                .putLong("delay_" + key, audioDelayMs)
+                .putLong("sub_delay_" + key, subtitleDelayMs)
+                .commit();
+        updateSyncButtonLabel();
+    }
+
     private void syncSoundModeBeforeInit() {
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
         String key = getAudioPrefKey();
+        String mediaIdentity = key != null ? key : (mPrefs != null && mPrefs.mediaUri != null ? mPrefs.mediaUri.toString() : "");
+
+        // Speed scope: default OFF (resets to 1.00x on new video; keeps speed on same-video reload)
+        speedApplyGlobal = sp.getBoolean("speed_apply_global", false);
+        if (!mediaIdentity.isEmpty() && !mediaIdentity.equals(lastSpeedMediaKey)) {
+            lastSpeedMediaKey = mediaIdentity;
+            if (mPrefs != null) {
+                mPrefs.speed = speedApplyGlobal ? clampPlaybackSpeed(sp.getFloat("g_speed", 1.0f)) : 1.0f;
+            }
+        }
+
+        // Per-video Audio & Subtitle delay restore by clean filename key
+        if (key != null && !key.equals(lastDelayMediaKey)) {
+            lastDelayMediaKey = key;
+            android.content.SharedPreferences delaySp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
+            audioDelayMs = delaySp.getLong("delay_" + key, 0L);
+            subtitleDelayMs = delaySp.getLong("sub_delay_" + key, 0L);
+            updateSyncButtonLabel();
+        }
+
         if (key != null && !key.equals(lastSoundMediaKey)) {
             manualPassthroughOverride = false;
             lastSoundMediaKey = key;
@@ -4367,31 +4506,32 @@ public class PlayerActivity extends Activity {
 
         final int[] levelVals = new int[]{SOUND_LEVEL_OFF, SOUND_LEVEL_BALANCED, SOUND_LEVEL_NIGHT};
         final String[] levelLabels = new String[]{"Off", "Balanced", "Night"};
-        final int[] dlgVals = new int[]{0, 2, 4, 6};
-        final String[] dlgLabels = new String[]{"Off", "+2 dB", "+4 dB", "+6 dB"};
-        final int[] volVals = new int[]{0, 3, 6};
-        final String[] volLabels = new String[]{"Off", "+3 dB", "+6 dB"};
-
         final android.widget.TextView[] levelBtns = new android.widget.TextView[levelVals.length];
-        final android.widget.TextView[] dlgBtns = new android.widget.TextView[dlgVals.length];
-        final android.widget.TextView[] volBtns = new android.widget.TextView[volVals.length];
 
-        final Runnable updateChips = () -> {
+        final android.widget.TextView tvDlgVal = new android.widget.TextView(this);
+        tvDlgVal.setTextSize(17);
+        tvDlgVal.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvDlgVal.setGravity(android.view.Gravity.CENTER);
+        tvDlgVal.setMinWidth((int) (78 * d));
+
+        final android.widget.TextView tvVolVal = new android.widget.TextView(this);
+        tvVolVal.setTextSize(17);
+        tvVolVal.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tvVolVal.setGravity(android.view.Gravity.CENTER);
+        tvVolVal.setMinWidth((int) (78 * d));
+
+        final Runnable updateUi = () -> {
             for (int i = 0; i < levelVals.length; i++) {
                 boolean on = (soundLevelMode == levelVals[i]);
                 levelBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
                 levelBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
             }
-            for (int i = 0; i < dlgVals.length; i++) {
-                boolean on = (soundDialogueBoostDb == dlgVals[i]);
-                dlgBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
-                dlgBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
-            }
-            for (int i = 0; i < volVals.length; i++) {
-                boolean on = (soundVolumeBoostDb == volVals[i]);
-                volBtns[i].setTextColor(on ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
-                volBtns[i].setTypeface(on ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT);
-            }
+            tvDlgVal.setText(soundDialogueBoostDb == 0 ? "Off" : ("+" + soundDialogueBoostDb + " dB"));
+            tvDlgVal.setTextColor(soundDialogueBoostDb > 0
+                    ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
+            tvVolVal.setText(soundVolumeBoostDb == 0 ? "Off" : ("+" + soundVolumeBoostDb + " dB"));
+            tvVolVal.setTextColor(soundVolumeBoostDb > 0
+                    ? android.graphics.Color.parseColor("#4FC3F7") : android.graphics.Color.WHITE);
         };
 
         // Row 1: Leveling
@@ -4404,45 +4544,75 @@ public class PlayerActivity extends Activity {
             btn.setOnClickListener(v -> {
                 soundLevelMode = val;
                 saveAndApplySoundSettings();
-                updateChips.run();
+                updateUi.run();
             });
             levelBtns[i] = btn;
             rowLevel.addView(btn);
         }
         root.addView(rowLevel);
 
-        // Row 2: Dialogue Boost
-        root.addView(makeSoundLabel("Dialogue Boost (Center Voices Only)", d));
+        // Row 2: Dialogue Boost stepper (0 to +12 dB, 1 dB steps)
+        root.addView(makeSoundLabel("Dialogue Boost (0 – +12 dB, Center Voices)", d));
         android.widget.LinearLayout rowDlg = new android.widget.LinearLayout(this);
         rowDlg.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        for (int i = 0; i < dlgVals.length; i++) {
-            final int val = dlgVals[i];
-            android.widget.TextView btn = makeSoundChip(dlgLabels[i], d);
-            btn.setOnClickListener(v -> {
-                soundDialogueBoostDb = val;
+        rowDlg.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.widget.TextView btnDlgMinus = makeSoundChip("−", d);
+        btnDlgMinus.setMinWidth((int) (50 * d));
+        btnDlgMinus.setTextSize(19);
+        btnDlgMinus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnDlgMinus.setOnClickListener(v -> {
+            if (soundDialogueBoostDb > 0) {
+                soundDialogueBoostDb = Math.max(0, soundDialogueBoostDb - 1);
                 saveAndApplySoundSettings();
-                updateChips.run();
-            });
-            dlgBtns[i] = btn;
-            rowDlg.addView(btn);
-        }
+                updateUi.run();
+            }
+        });
+        android.widget.TextView btnDlgPlus = makeSoundChip("+", d);
+        btnDlgPlus.setMinWidth((int) (50 * d));
+        btnDlgPlus.setTextSize(19);
+        btnDlgPlus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnDlgPlus.setOnClickListener(v -> {
+            if (soundDialogueBoostDb < 12) {
+                soundDialogueBoostDb = Math.min(12, soundDialogueBoostDb + 1);
+                saveAndApplySoundSettings();
+                updateUi.run();
+            }
+        });
+        rowDlg.addView(btnDlgMinus);
+        rowDlg.addView(tvDlgVal);
+        rowDlg.addView(btnDlgPlus);
         root.addView(rowDlg);
 
-        // Row 3: Volume Boost
-        root.addView(makeSoundLabel("Volume Boost (Safe Limiter)", d));
+        // Row 3: Volume Boost stepper (0 to +12 dB, 1 dB steps)
+        root.addView(makeSoundLabel("Volume Boost (0 – +12 dB, Safe Limiter)", d));
         android.widget.LinearLayout rowVol = new android.widget.LinearLayout(this);
         rowVol.setOrientation(android.widget.LinearLayout.HORIZONTAL);
-        for (int i = 0; i < volVals.length; i++) {
-            final int val = volVals[i];
-            android.widget.TextView btn = makeSoundChip(volLabels[i], d);
-            btn.setOnClickListener(v -> {
-                soundVolumeBoostDb = val;
+        rowVol.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        android.widget.TextView btnVolMinus = makeSoundChip("−", d);
+        btnVolMinus.setMinWidth((int) (50 * d));
+        btnVolMinus.setTextSize(19);
+        btnVolMinus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnVolMinus.setOnClickListener(v -> {
+            if (soundVolumeBoostDb > 0) {
+                soundVolumeBoostDb = Math.max(0, soundVolumeBoostDb - 1);
                 saveAndApplySoundSettings();
-                updateChips.run();
-            });
-            volBtns[i] = btn;
-            rowVol.addView(btn);
-        }
+                updateUi.run();
+            }
+        });
+        android.widget.TextView btnVolPlus = makeSoundChip("+", d);
+        btnVolPlus.setMinWidth((int) (50 * d));
+        btnVolPlus.setTextSize(19);
+        btnVolPlus.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        btnVolPlus.setOnClickListener(v -> {
+            if (soundVolumeBoostDb < 12) {
+                soundVolumeBoostDb = Math.min(12, soundVolumeBoostDb + 1);
+                saveAndApplySoundSettings();
+                updateUi.run();
+            }
+        });
+        rowVol.addView(btnVolMinus);
+        rowVol.addView(tvVolVal);
+        rowVol.addView(btnVolPlus);
         root.addView(rowVol);
 
         // Row 4: Apply to all videos toggle + hint
@@ -4470,7 +4640,7 @@ public class PlayerActivity extends Activity {
         tvHint.setPadding((int) (6 * d), (int) (2 * d), 0, (int) (4 * d));
         root.addView(tvHint);
 
-        updateChips.run();
+        updateUi.run();
 
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Sound Modes")
@@ -4568,7 +4738,6 @@ public class PlayerActivity extends Activity {
 
             java.nio.ByteBuffer out = replaceOutputBuffer(frames * outCh * 2);
 
-            // Bit-exact fast bypass when all modes are Off and channel count already matches
             if (!active && inCh == outCh) {
                 int bytes = frames * inCh * 2;
                 int oldLimit = inputBuffer.limit();
@@ -4579,29 +4748,37 @@ public class PlayerActivity extends Activity {
                 return;
             }
 
-            final float dlgLin = dlgDb > 0 ? (float) Math.pow(10.0, dlgDb / 20.0) : 1.0f;
+            // Dialogue Boost (0-12 dB): lift Center + trim L/R & Surrounds so limiter keeps real separation
+            final float dlgCenterGain = dlgDb > 0 ? (float) Math.pow(10.0, (dlgDb * 0.50) / 20.0) : 1.0f;
+            final float dlgBgDuck = dlgDb > 0 ? (1.0f / (1.0f + 0.085f * dlgDb)) : 1.0f;
             final float volLin = volDb > 0 ? (float) Math.pow(10.0, volDb / 20.0) : 1.0f;
 
             // Channel weights for 5.1 / 7.1 -> 2.0
-            final float wLR, wC, wSur, wLfe;
+            final float baseLR, baseC, baseSur, baseLfe;
             if (!active) {
-                wLR = 0.70f; wC = 0.50f; wSur = 0.38f; wLfe = 0.20f;
+                baseLR = 0.70f; baseC = 0.50f; baseSur = 0.38f; baseLfe = 0.20f;
             } else if (lvl == SOUND_LEVEL_BALANCED) {
-                wLR = 0.65f; wC = 0.72f * dlgLin; wSur = 0.32f; wLfe = 0.18f;
+                baseLR = 0.65f; baseC = 0.72f; baseSur = 0.32f; baseLfe = 0.18f;
             } else if (lvl == SOUND_LEVEL_NIGHT) {
-                wLR = 0.55f; wC = 0.80f * dlgLin; wSur = 0.22f; wLfe = 0.05f;
+                baseLR = 0.55f; baseC = 0.80f; baseSur = 0.22f; baseLfe = 0.05f;
             } else {
-                wLR = 0.70f; wC = 0.58f * dlgLin; wSur = 0.40f; wLfe = 0.20f;
+                baseLR = 0.70f; baseC = 0.58f; baseSur = 0.40f; baseLfe = 0.20f;
             }
+            final float wLR = baseLR * dlgBgDuck;
+            final float wC = baseC * dlgCenterGain;
+            final float wSur = baseSur * dlgBgDuck;
+            final float wLfe = baseLfe * dlgBgDuck;
 
             // Mid/Side weights for 2.0 Stereo
-            final float midGain = (lvl == SOUND_LEVEL_NIGHT ? 1.15f : (lvl == SOUND_LEVEL_BALANCED ? 1.08f : 1.0f)) * dlgLin;
-            final float sideGain = (lvl == SOUND_LEVEL_NIGHT ? 0.70f : (lvl == SOUND_LEVEL_BALANCED ? 0.85f : (dlgDb > 0 ? 0.90f : 1.0f)));
+            final float baseMid = (lvl == SOUND_LEVEL_NIGHT ? 1.15f : (lvl == SOUND_LEVEL_BALANCED ? 1.08f : 1.0f));
+            final float baseSide = (lvl == SOUND_LEVEL_NIGHT ? 0.70f : (lvl == SOUND_LEVEL_BALANCED ? 0.85f : 1.0f));
+            final float midGain = baseMid * (dlgDb > 0 ? (float) Math.pow(10.0, (dlgDb * 0.45) / 20.0) : 1.0f);
+            final float sideGain = baseSide * (dlgDb > 0 ? (1.0f / (1.0f + 0.14f * dlgDb)) : 1.0f);
 
             for (int i = 0; i < frames; i++) {
                 float l, r;
                 if (inCh == 1) {
-                    l = inputBuffer.getShort() * INV_32768 * dlgLin;
+                    l = inputBuffer.getShort() * INV_32768 * dlgCenterGain;
                     r = l;
                 } else if (inCh == 2) {
                     float fl = inputBuffer.getShort() * INV_32768;
@@ -4642,7 +4819,7 @@ public class PlayerActivity extends Activity {
                     r = fr * wLR + fc * wC + sr * wSur + br * (wSur * 0.7f) + lfe * wLfe;
                 }
 
-                // Night Mode 100 Hz high-pass filter (removes bedroom bass rumble)
+                // Night Mode 100 Hz high-pass filter
                 if (lvl == SOUND_LEVEL_NIGHT) {
                     float yL = hpAlpha * (hpPrevOutL + l - hpPrevInL);
                     hpPrevInL = l;
@@ -4656,7 +4833,7 @@ public class PlayerActivity extends Activity {
                     }
                 }
 
-                // Smooth DRC with noise-gate floor (zero hiss, zero pumping)
+                // Smooth DRC with noise-gate floor
                 if (lvl == SOUND_LEVEL_BALANCED) {
                     float peak = Math.max(Math.abs(l), Math.abs(r));
                     float coeff = (peak > env) ? atkBalanced : relBalanced;
@@ -4692,7 +4869,185 @@ public class PlayerActivity extends Activity {
             out.flip();
         }
     }
-    
+
+    private void showSubtitleTrackDialog() {
+        if (player == null) return;
+        final List<androidx.media3.common.Tracks.Group> groups = new ArrayList<>();
+        final List<Integer> trackIndices = new ArrayList<>();
+        final List<CharSequence> labels = new ArrayList<>();
+        int selectedIndex = -1;
+
+        for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_TEXT) {
+                for (int i = 0; i < group.length; i++) {
+                    Format f = group.getTrackFormat(i);
+                    String rawLabel = f.label != null ? f.label.trim() : "";
+                    String langName = resolveTrackLanguageName(f.language);
+
+                    String titleLine;
+                    boolean showLangInSub = false;
+                    if (!rawLabel.isEmpty()) {
+                        titleLine = rawLabel;
+                        showLangInSub = !langName.isEmpty()
+                                && !rawLabel.toLowerCase(java.util.Locale.US)
+                                        .contains(langName.toLowerCase(java.util.Locale.US));
+                    } else if (!langName.isEmpty()) {
+                        titleLine = langName;
+                    } else {
+                        titleLine = "Subtitle " + (groups.size() + 1);
+                    }
+
+                    StringBuilder sub = new StringBuilder();
+                    if (showLangInSub) sub.append(langName);
+                    if (f.sampleMimeType != null) {
+                        String mime = f.sampleMimeType.toLowerCase(java.util.Locale.US);
+                        String fmt = null;
+                        if (mime.contains("subrip")) fmt = "SRT";
+                        else if (mime.contains("ssa") || mime.contains("ass")) fmt = "ASS";
+                        else if (mime.contains("pgs")) fmt = "PGS";
+                        else if (mime.contains("vtt")) fmt = "VTT";
+                        else if (mime.contains("ttml")) fmt = "TTML";
+                        else if (mime.contains("tx3g")) fmt = "TX3G";
+                        else if (mime.contains("dvb")) fmt = "DVB";
+                        else if (mime.contains("vobsub")) fmt = "VobSub";
+                        if (fmt != null) {
+                            if (sub.length() > 0) sub.append(" • ");
+                            sub.append(fmt);
+                        }
+                    }
+                    if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0) {
+                        if (sub.length() > 0) sub.append(" • ");
+                        sub.append("Forced");
+                    }
+
+                    if (group.isTrackSelected(i)) {
+                        selectedIndex = labels.size();
+                    }
+                    groups.add(group);
+                    trackIndices.add(i);
+                    labels.add(formatTwoLineItem(titleLine, sub.toString(), android.graphics.Color.parseColor("#B0BEC5")));
+                }
+            }
+        }
+
+        labels.add("Off (Disable Subtitles)");
+        if (selectedIndex < 0) selectedIndex = labels.size() - 1;
+
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Subtitles")
+                .setSingleChoiceItems(labels.toArray(new CharSequence[0]), selectedIndex, (dialog, which) -> {
+                    if (which == labels.size() - 1) {
+                        if (trackSelector != null) {
+                            trackSelector.setParameters(trackSelector.buildUponParameters()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+                        }
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+                        saveVideoSubtitlePreference(true, "", "", -1);
+                    } else {
+                        androidx.media3.common.Tracks.Group g = groups.get(which);
+                        int idx = trackIndices.get(which);
+                        Format f = g.getTrackFormat(idx);
+                        TrackSelectionOverride override = new TrackSelectionOverride(g.getMediaTrackGroup(), idx);
+                        if (trackSelector != null) {
+                            trackSelector.setParameters(trackSelector.buildUponParameters()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                    .setOverrideForType(override).build());
+                        }
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                                .setOverrideForType(override).build());
+                        saveVideoSubtitlePreference(false,
+                                f.language != null ? f.language : "",
+                                f.label != null ? f.label : "",
+                                which);
+                    }
+                    dialog.dismiss();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void saveVideoSubtitlePreference(boolean disabled, String lang, String label, int flatIdx) {
+        String key = getAudioPrefKey();
+        if (key == null) return;
+        getSharedPreferences("jsplayer_video_sub", MODE_PRIVATE)
+                .edit()
+                .putBoolean("sub_has_" + key, true)
+                .putBoolean("sub_off_" + key, disabled)
+                .putString("sub_lang_" + key, lang)
+                .putString("sub_label_" + key, label)
+                .putInt("sub_idx_" + key, flatIdx)
+                .commit();
+    }
+
+    private void restoreVideoSubtitleTrackSelection() {
+        if (player == null) return;
+        String key = getAudioPrefKey();
+        if (key == null) return;
+        android.content.SharedPreferences sp = getSharedPreferences("jsplayer_video_sub", MODE_PRIVATE);
+        if (!sp.getBoolean("sub_has_" + key, false)) return;
+
+        if (sp.getBoolean("sub_off_" + key, false)) {
+            if (trackSelector != null) {
+                trackSelector.setParameters(trackSelector.buildUponParameters()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+            }
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build());
+            return;
+        }
+
+        String savedLang = sp.getString("sub_lang_" + key, "");
+        String savedLabel = sp.getString("sub_label_" + key, "");
+        int savedIdx = sp.getInt("sub_idx_" + key, -1);
+
+        androidx.media3.common.Tracks.Group matchGroup = null;
+        int matchIdx = -1;
+        androidx.media3.common.Tracks.Group fallbackGroup = null;
+        int fallbackIdx = -1;
+        int flat = 0;
+
+        for (androidx.media3.common.Tracks.Group group : player.getCurrentTracks().getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_TEXT) {
+                for (int i = 0; i < group.length; i++) {
+                    Format f = group.getTrackFormat(i);
+                    String l = f.language != null ? f.language : "";
+                    String lb = f.label != null ? f.label : "";
+                    if (flat == savedIdx) {
+                        fallbackGroup = group;
+                        fallbackIdx = i;
+                    }
+                    if (l.equalsIgnoreCase(savedLang) && lb.equalsIgnoreCase(savedLabel)) {
+                        matchGroup = group;
+                        matchIdx = i;
+                        break;
+                    }
+                    flat++;
+                }
+            }
+            if (matchGroup != null) break;
+        }
+
+        androidx.media3.common.Tracks.Group targetGroup = matchGroup != null ? matchGroup : fallbackGroup;
+        int targetIdx = matchGroup != null ? matchIdx : fallbackIdx;
+        if (targetGroup != null && targetIdx >= 0) {
+            TrackSelectionOverride override = new TrackSelectionOverride(targetGroup.getMediaTrackGroup(), targetIdx);
+            if (trackSelector != null) {
+                trackSelector.setParameters(trackSelector.buildUponParameters()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setOverrideForType(override).build());
+            }
+            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setOverrideForType(override).build());
+        }
+    }
+
     private String getResumeKey(Uri uri) {
         if (uri == null) return null;
         String name = null;
