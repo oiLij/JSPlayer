@@ -2405,7 +2405,11 @@ public class PlayerActivity extends Activity {
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
-                 if (isNetworkUri && haveMedia && networkRetryCount < MAX_NETWORK_RETRIES) {
+                    String errScheme = (mPrefs != null && mPrefs.mediaUri != null && mPrefs.mediaUri.getScheme() != null)
+                             ? mPrefs.mediaUri.getScheme().toLowerCase(java.util.Locale.US) : "";
+                     boolean isNetStream = errScheme.startsWith("http") || "ftp".equals(errScheme)
+                             || "smb".equals(errScheme) || "smb1".equals(errScheme);
+                     if (isNetStream && haveMedia && networkRetryCount < MAX_NETWORK_RETRIES) {
                      networkRetryCount++;
                      final long resumePos = player != null ? player.getCurrentPosition() : 0L;
                      final boolean wasPlaying = player != null && player.getPlayWhenReady();
