@@ -2098,22 +2098,27 @@ public class PlayerActivity extends Activity {
             if (oldPosition != null && newPosition != null
                     && oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
                 Uri oldUri = null;
-                if (oldPosition.mediaItem != null && oldPosition.mediaItem.localConfiguration != null) {
-                    oldUri = oldPosition.mediaItem.localConfiguration.uri;
+                CharSequence oldTitle = null;
+                if (oldPosition.mediaItem != null) {
+                    if (oldPosition.mediaItem.localConfiguration != null) {
+                        oldUri = oldPosition.mediaItem.localConfiguration.uri;
+                    }
+                    if (oldPosition.mediaItem.mediaMetadata != null) {
+                        oldTitle = oldPosition.mediaItem.mediaMetadata.title;
+                    }
                 }
                 if (oldUri == null) {
                     oldUri = lastTrackedResumeUri;
                 }
                 if (oldUri != null && !isAudioUri(oldUri)) {
                     if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
-                        clearVideoResumeForUri(oldUri);
+                        clearVideoResumeForUri(oldUri, oldTitle);
                     } else if (oldPosition.positionMs > 5000 && !isResumeDialogOpen) {
-                        saveVideoResumeForUri(oldUri, oldPosition.positionMs);
+                        saveVideoResumeForUri(oldUri, oldTitle, oldPosition.positionMs);
                     }
                 }
             }
         }
-
         @Override
         public void onMediaItemTransition(@androidx.annotation.Nullable androidx.media3.common.MediaItem mediaItem, int reason) {
             if (mediaItem != null) {
@@ -2130,6 +2135,7 @@ public class PlayerActivity extends Activity {
                 if (newTitle != null && titleView != null) {
                     titleView.setText(newTitle);
                     titleView.setVisibility(View.VISIBLE);
+                    apiTitle = newTitle.toString();
                 }
                 if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.uri != null) {
                     if (mPrefs != null) {
@@ -5163,9 +5169,17 @@ public class PlayerActivity extends Activity {
     }
 
     private String getResumeKey(Uri uri) {
+        return getResumeKey(uri, null);
+    }
+
+    private String getResumeKey(Uri uri, @androidx.annotation.Nullable CharSequence explicitTitle) {
         if (uri == null) return null;
         String name = null;
-        if (player != null && player.getCurrentMediaItem() != null
+        if (explicitTitle != null && explicitTitle.length() > 0) {
+            name = explicitTitle.toString().trim();
+        } else if (player != null && player.getCurrentMediaItem() != null
+                && player.getCurrentMediaItem().localConfiguration != null
+                && uri.equals(player.getCurrentMediaItem().localConfiguration.uri)
                 && player.getCurrentMediaItem().mediaMetadata != null
                 && player.getCurrentMediaItem().mediaMetadata.title != null
                 && player.getCurrentMediaItem().mediaMetadata.title.length() > 0) {
@@ -5225,9 +5239,9 @@ public class PlayerActivity extends Activity {
         return getSavedVideoResumePos(uri) > 5000;
     }
 
-    private void saveVideoResumeForUri(Uri uri, long posMs) {
+    private void saveVideoResumeForUri(Uri uri, @androidx.annotation.Nullable CharSequence itemTitle, long posMs) {
         if (uri == null || isAudioUri(uri) || posMs <= 5000) return;
-        String key = getResumeKey(uri);
+        String key = getResumeKey(uri, itemTitle);
         android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
         if (key != null && !key.isEmpty()) ed.putLong("fn_" + key, posMs);
         ed.putLong(uri.toString(), posMs);
@@ -5235,14 +5249,17 @@ public class PlayerActivity extends Activity {
     }
 
     private void clearVideoResumeForUri(Uri uri) {
+        clearVideoResumeForUri(uri, null);
+    }
+
+    private void clearVideoResumeForUri(Uri uri, @androidx.annotation.Nullable CharSequence itemTitle) {
         if (uri == null || isAudioUri(uri)) return;
-        String key = getResumeKey(uri);
+        String key = getResumeKey(uri, itemTitle);
         android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
         if (key != null && !key.isEmpty()) ed.remove("fn_" + key);
         ed.remove(uri.toString());
         ed.commit();
     }
-
     private void loadSoundPrefsForCurrentKey() {
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
         String key = getAudioPrefKey();
