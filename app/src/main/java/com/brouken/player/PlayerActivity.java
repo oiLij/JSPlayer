@@ -211,6 +211,7 @@ public class PlayerActivity extends Activity {
     private String lastSpeedMediaKey = null;
     private String lastDelayMediaKey = null;
     private int networkRetryCount = 0;
+    private Uri lastTrackedResumeUri = null;
     private static final int MAX_NETWORK_RETRIES = 2;
     private TextView buttonSync;
     private long audioDelayMs = 0;
@@ -2090,6 +2091,31 @@ public class PlayerActivity extends Activity {
 
     private class PlayerListener implements Player.Listener {
         @Override
+        @Override
+        public void onPositionDiscontinuity(
+                androidx.media3.common.Player.PositionInfo oldPosition,
+                androidx.media3.common.Player.PositionInfo newPosition,
+                int reason) {
+            if (oldPosition != null && newPosition != null
+                    && oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+                Uri oldUri = null;
+                if (oldPosition.mediaItem != null && oldPosition.mediaItem.localConfiguration != null) {
+                    oldUri = oldPosition.mediaItem.localConfiguration.uri;
+                }
+                if (oldUri == null) {
+                    oldUri = lastTrackedResumeUri;
+                }
+                if (oldUri != null && !isAudioUri(oldUri)) {
+                    if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                        clearVideoResumeForUri(oldUri);
+                    } else if (oldPosition.positionMs > 5000 && !isResumeDialogOpen) {
+                        saveVideoResumeForUri(oldUri, oldPosition.positionMs);
+                    }
+                }
+            }
+        }
+
+        @Override
         public void onMediaItemTransition(@androidx.annotation.Nullable androidx.media3.common.MediaItem mediaItem, int reason) {
             if (mediaItem != null) {
                 sdhAppliedForCurrentItem = false;
@@ -2106,16 +2132,78 @@ public class PlayerActivity extends Activity {
                     titleView.setText(newTitle);
                     titleView.setVisibility(View.VISIBLE);
                 }
-                if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.uri != null && mPrefs != null) {
-                    mPrefs.mediaUri = mediaItem.localConfiguration.uri;
+                if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.uri != null) {
+                    if (mPrefs != null) {
+                        mPrefs.mediaUri = mediaItem.localConfiguration.uri;
+                    }
+                    lastTrackedResumeUri = mediaItem.localConfiguration.uri;
+                }
+                if (player != null && getIntent() != null) {
+                    int curIdx = player.getCurrentMediaItemIndex();
+                    if (curIdx >= 0) {
+                        getIntent().putExtra("playlist_index", curIdx);
+                    }
                 }
 
                 restoreVideoSyncDelays();
 
-                if ((reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
-                        || reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
-                        && !speedApplyGlobal && player != null) {
+                boolean isTrackStep = (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        || reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK);
+                if (!isTrackStep) {
+                    return;
+                }
+
+                if (activeResumeDialog != null && activeResumeDialog.isShowing()) {
+                    activeResumeDialog.dismiss();
+                }
+                activeResumeDialog = null;
+                isResumeDialogOpen = false;
+                resumeDialogShownForCurrentItem = false;
+                audioPrefRestoredForCurrentItem = false;
+
+                if (!speedApplyGlobal && player != null) {
                     applyPlaybackSpeed(1.0f);
+                }
+
+                loadSoundPrefsForCurrentKey();
+                boolean keepPcmForSpeed = speedApplyGlobal && player != null
+                        && Math.abs(player.getPlaybackParameters().speed - 1.0f) > 0.01f;
+                boolean targetPt = !isAnySoundProcessingActive() && !keepPcmForSpeed;
+
+                if (!isPcmOnlyAudioFile() && targetPt != passthroughEnabled) {
+                    if (player != null) {
+                        player.setPlayWhenReady(false);
+                        player.pause();
+                    }
+                    final boolean finalTargetPt = targetPt;
+                    playerView.post(() -> {
+                        if (isFinishing() || isDestroyed() || player == null) return;
+                        passthroughEnabled = finalTargetPt;
+                        manualPassthroughOverride = false;
+                        autoSwitchedToPcmForSound = !finalTargetPt && isAnySoundProcessingActive();
+                        if (buttonPassthrough != null) {
+                            buttonPassthrough.setText(passthroughEnabled ? "PT" : "PCM");
+                        }
+                        externalAudioUri = null;
+                        externalAudioForMediaUri = null;
+                        selectExternalAudioPending = false;
+                        externalSubtitleUri = null;
+                        externalSubtitleForMediaUri = null;
+                        suppressResumeDialogOnce = false;
+                        resumeDialogShownForCurrentItem = false;
+                        releasePlayer(true);
+                        initializePlayer();
+                        if (player != null && !hasSavedVideoResume()) {
+                            player.setPlayWhenReady(true);
+                            player.play();
+                        }
+                    });
+                } else if (hasSavedVideoResume()) {
+                    if (player != null) {
+                        player.setPlayWhenReady(false);
+                        player.pause();
+                    }
+                    playerView.post(PlayerActivity.this::checkAndShowVideoResumeDialog);
                 }
             }
         }
@@ -5138,6 +5226,40 @@ public class PlayerActivity extends Activity {
         return getSavedVideoResumePos(uri) > 5000;
     }
 
+    private void saveVideoResumeForUri(Uri uri, long posMs) {
+        if (uri == null || isAudioUri(uri) || posMs <= 5000) return;
+        String key = getResumeKey(uri);
+        android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
+        if (key != null && !key.isEmpty()) ed.putLong("fn_" + key, posMs);
+        ed.putLong(uri.toString(), posMs);
+        ed.commit();
+    }
+
+    private void clearVideoResumeForUri(Uri uri) {
+        if (uri == null || isAudioUri(uri)) return;
+        String key = getResumeKey(uri);
+        android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
+        if (key != null && !key.isEmpty()) ed.remove("fn_" + key);
+        ed.remove(uri.toString());
+        ed.commit();
+    }
+
+    private void loadSoundPrefsForCurrentKey() {
+        android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
+        String key = getAudioPrefKey();
+        if (key != null && !key.isEmpty() && sp.getBoolean("v_has_" + key, false)) {
+            soundApplyGlobal = false;
+            soundLevelMode = sp.getInt("v_level_" + key, SOUND_LEVEL_OFF);
+            soundDialogueBoostDb = sp.getInt("v_dlg_" + key, 0);
+            soundVolumeBoostDb = sp.getInt("v_vol_" + key, 0);
+        } else {
+            soundApplyGlobal = true;
+            soundLevelMode = sp.getInt("g_level", SOUND_LEVEL_OFF);
+            soundDialogueBoostDb = sp.getInt("g_dlg", 0);
+            soundVolumeBoostDb = sp.getInt("g_vol", 0);
+        }
+    }
+
     private void checkAndShowVideoResumeDialog() {
         if (suppressResumeDialogOnce) {
             suppressResumeDialogOnce = false;
@@ -5174,18 +5296,19 @@ public class PlayerActivity extends Activity {
                 .setNegativeButton("Start Over", (d, w) -> {
                     activeResumeDialog = null;
                     isResumeDialogOpen = false;
-                    String key = getResumeKey(uri);
-                    android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_resume", MODE_PRIVATE).edit();
-                    if (key != null) ed.remove("fn_" + key);
-                    ed.remove(uri.toString());
-                    ed.commit();
+                    clearVideoResumeForUri(uri);
                     if (player != null) {
                         player.seekTo(0);
                         player.setPlayWhenReady(true);
                         player.play();
                     }
                 })
-                .setCancelable(false)
+                .setCancelable(true)
+                .setOnCancelListener(d -> {
+                    activeResumeDialog = null;
+                    // Keep isResumeDialogOpen = true during finish() so teardown does not overwrite saved time
+                    finish();
+                })
                 .show();
 
         android.widget.Button posBtn = activeResumeDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
