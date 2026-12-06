@@ -1968,6 +1968,7 @@ public class PlayerActivity extends Activity {
                 titleView.setText(Utils.getFileName(this, mPrefs.mediaUri));
             }
             titleView.setVisibility(View.VISIBLE);
+            restoreVideoSyncDelays();
 
             updateButtons(true);
 
@@ -2107,6 +2108,14 @@ public class PlayerActivity extends Activity {
                 }
                 if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.uri != null && mPrefs != null) {
                     mPrefs.mediaUri = mediaItem.localConfiguration.uri;
+                }
+
+                restoreVideoSyncDelays();
+
+                if ((reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        || reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+                        && !speedApplyGlobal && player != null) {
+                    applyPlaybackSpeed(1.0f);
                 }
             }
         }
@@ -3317,6 +3326,7 @@ public class PlayerActivity extends Activity {
         sMinus.setOnClickListener(v -> {
             subtitleDelayMs -= 100;
             subStatus.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
+            saveVideoSyncDelays();
         });
 
         Button sReset = new Button(this);
@@ -3324,6 +3334,7 @@ public class PlayerActivity extends Activity {
         sReset.setOnClickListener(v -> {
             subtitleDelayMs = 0;
             subStatus.setText("Subtitle Delay: 0 ms");
+            saveVideoSyncDelays();
         });
 
         Button sPlus = new Button(this);
@@ -3331,6 +3342,7 @@ public class PlayerActivity extends Activity {
         sPlus.setOnClickListener(v -> {
             subtitleDelayMs += 100;
             subStatus.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
+            saveVideoSyncDelays();
         });
 
         subRow.addView(sMinus);
@@ -3338,40 +3350,43 @@ public class PlayerActivity extends Activity {
         subRow.addView(sPlus);
         layout.addView(subRow);
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Audio & Subtitle Sync")
                 .setView(layout)
-                .setPositiveButton("Done", (d, w) -> {
-                    saveVideoSyncDelays();
-                    if (subtitleDelayMs != initialSubDelay && haveMedia && player != null) {
-                        saveVideoAudioPreference(true);
-                        final Uri keptExtAudio = externalAudioUri;
-                        final Uri keptExtSub = externalSubtitleUri;
-                        final long resumePos = player.getCurrentPosition();
-                        final boolean wasPlaying = player.isPlaying();
-                        suppressResumeDialogOnce = true;
-                        releasePlayer(true);
-                        if (keptExtAudio != null) {
-                            externalAudioUri = keptExtAudio;
-                            externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
-                            selectExternalAudioPending = true;
-                        }
-                        if (keptExtSub != null) {
-                            externalSubtitleUri = keptExtSub;
-                            externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
-                        }
-                        initializePlayer();
-                        if (player != null) {
-                            if (resumePos > 0) {
-                                player.seekTo(resumePos);
-                            }
-                            if (wasPlaying) {
-                                player.play();
-                            }
-                        }
+                .setPositiveButton("Done", null)
+                .create();
+
+        dialog.setOnDismissListener(d -> {
+            saveVideoSyncDelays();
+            if (subtitleDelayMs != initialSubDelay && haveMedia && player != null) {
+                saveVideoAudioPreference(true);
+                final Uri keptExtAudio = externalAudioUri;
+                final Uri keptExtSub = externalSubtitleUri;
+                final long resumePos = player.getCurrentPosition();
+                final boolean wasPlaying = player.isPlaying();
+                suppressResumeDialogOnce = true;
+                releasePlayer(true);
+                if (keptExtAudio != null) {
+                    externalAudioUri = keptExtAudio;
+                    externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                    selectExternalAudioPending = true;
+                }
+                if (keptExtSub != null) {
+                    externalSubtitleUri = keptExtSub;
+                    externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                }
+                initializePlayer();
+                if (player != null) {
+                    if (resumePos > 0) {
+                        player.seekTo(resumePos);
                     }
-                })
-                .show();
+                    if (wasPlaying) {
+                        player.play();
+                    }
+                }
+            }
+        });
+        dialog.show();
     }
 
     private boolean isAudioUri(Uri uri) {
@@ -4208,7 +4223,7 @@ public class PlayerActivity extends Activity {
 
     private void saveVideoSyncDelays() {
         String key = getAudioPrefKey();
-        if (key == null) return;
+        if (key == null || key.isEmpty()) return;
         getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE)
                 .edit()
                 .putLong("delay_" + key, audioDelayMs)
@@ -4217,10 +4232,25 @@ public class PlayerActivity extends Activity {
         updateSyncButtonLabel();
     }
 
+    private void restoreVideoSyncDelays() {
+        String key = getAudioPrefKey();
+        if (key == null || key.isEmpty()) {
+            audioDelayMs = 0L;
+            subtitleDelayMs = 0L;
+            updateSyncButtonLabel();
+            return;
+        }
+        android.content.SharedPreferences delaySp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
+        audioDelayMs = delaySp.getLong("delay_" + key, 0L);
+        subtitleDelayMs = delaySp.getLong("sub_delay_" + key, 0L);
+        updateSyncButtonLabel();
+    }
+
     private void syncSoundModeBeforeInit() {
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
         String key = getAudioPrefKey();
-        String mediaIdentity = key != null ? key : (mPrefs != null && mPrefs.mediaUri != null ? mPrefs.mediaUri.toString() : "");
+        String mediaIdentity = (key != null && !key.isEmpty())
+                ? key : (mPrefs != null && mPrefs.mediaUri != null ? mPrefs.mediaUri.toString() : "");
 
         // Speed scope: default OFF (resets to 1.00x on new video; keeps speed on same-video reload)
         speedApplyGlobal = sp.getBoolean("speed_apply_global", false);
@@ -4231,20 +4261,13 @@ public class PlayerActivity extends Activity {
             }
         }
 
-        // Per-video Audio & Subtitle delay restore by clean filename key
-        if (key != null && !key.equals(lastDelayMediaKey)) {
-            lastDelayMediaKey = key;
-            android.content.SharedPreferences delaySp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
-            audioDelayMs = delaySp.getLong("delay_" + key, 0L);
-            subtitleDelayMs = delaySp.getLong("sub_delay_" + key, 0L);
-            updateSyncButtonLabel();
-        }
+        restoreVideoSyncDelays();
 
-        if (key != null && !key.equals(lastSoundMediaKey)) {
+        if (key != null && !key.isEmpty() && !key.equals(lastSoundMediaKey)) {
             manualPassthroughOverride = false;
             lastSoundMediaKey = key;
         }
-        if (key != null && sp.getBoolean("v_has_" + key, false)) {
+        if (key != null && !key.isEmpty() && sp.getBoolean("v_has_" + key, false)) {
             soundApplyGlobal = false;
             soundLevelMode = sp.getInt("v_level_" + key, SOUND_LEVEL_OFF);
             soundDialogueBoostDb = sp.getInt("v_dlg_" + key, 0);
@@ -4903,21 +4926,21 @@ public class PlayerActivity extends Activity {
 
                     StringBuilder sub = new StringBuilder();
                     if (showLangInSub) sub.append(langName);
-                    if (f.sampleMimeType != null) {
-                        String mime = f.sampleMimeType.toLowerCase(java.util.Locale.US);
-                        String fmt = null;
-                        if (mime.contains("subrip")) fmt = "SRT";
-                        else if (mime.contains("ssa") || mime.contains("ass")) fmt = "ASS";
-                        else if (mime.contains("pgs")) fmt = "PGS";
-                        else if (mime.contains("vtt")) fmt = "VTT";
-                        else if (mime.contains("ttml")) fmt = "TTML";
-                        else if (mime.contains("tx3g")) fmt = "TX3G";
-                        else if (mime.contains("dvb")) fmt = "DVB";
-                        else if (mime.contains("vobsub")) fmt = "VobSub";
-                        if (fmt != null) {
-                            if (sub.length() > 0) sub.append(" • ");
-                            sub.append(fmt);
-                        }
+                    String mimeAndCodecs = ((f.sampleMimeType != null ? f.sampleMimeType : "")
+                            + " " + (f.codecs != null ? f.codecs : "")).toLowerCase(java.util.Locale.US);
+                    String fmt = null;
+                    if (mimeAndCodecs.contains("subrip") || mimeAndCodecs.contains("srt")) fmt = "SRT";
+                    else if (mimeAndCodecs.contains("ssa") || mimeAndCodecs.contains("ass")) fmt = "ASS";
+                    else if (mimeAndCodecs.contains("pgs")) fmt = "PGS";
+                    else if (mimeAndCodecs.contains("vtt")) fmt = "VTT";
+                    else if (mimeAndCodecs.contains("ttml")) fmt = "TTML";
+                    else if (mimeAndCodecs.contains("tx3g")) fmt = "TX3G";
+                    else if (mimeAndCodecs.contains("dvb")) fmt = "DVB";
+                    else if (mimeAndCodecs.contains("vobsub")) fmt = "VobSub";
+                    else if (mimeAndCodecs.contains("cea-608") || mimeAndCodecs.contains("cea-708")) fmt = "CC";
+                    if (fmt != null) {
+                        if (sub.length() > 0) sub.append(" • ");
+                        sub.append(fmt);
                     }
                     if ((f.selectionFlags & C.SELECTION_FLAG_FORCED) != 0) {
                         if (sub.length() > 0) sub.append(" • ");
