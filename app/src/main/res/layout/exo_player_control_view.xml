@@ -7,51 +7,112 @@
       android:layout_height="match_parent"
       android:layout_gravity="center"
       android:layoutDirection="ltr">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="140dp"
+        android:layout_gravity="top"
+        android:background="@drawable/osd_scrim_top" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="180dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/osd_scrim_bottom" />
+
+    <LinearLayout
+        android:id="@+id/osd_badge_container"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="20dp"
+        android:layout_marginEnd="24dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal" />
   </FrameLayout>
 
   <FrameLayout android:id="@+id/exo_bottom_bar"
       android:layout_width="match_parent"
-      android:layout_height="@dimen/exo_styled_bottom_bar_height"
-      android:layout_marginTop="@dimen/exo_styled_bottom_bar_margin_top"
+      android:layout_height="64dp"
       android:layout_gravity="bottom"
-      android:background="@color/exo_bottom_bar_background"
+      android:background="@android:color/transparent"
+      android:paddingStart="20dp"
+      android:paddingEnd="20dp"
+      android:paddingBottom="8dp"
       android:layoutDirection="ltr">
-      
-    <LinearLayout android:gravity="center_vertical" android:id="@+id/bottom_left_controls" android:layout_gravity="center_vertical|start" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_width="wrap_content" android:orientation="horizontal">
 
-      <ImageButton android:background="@drawable/tv_item_bg" android:focusable="true" android:id="@+id/btn_bl_prev" android:layout_height="36dp" android:layout_width="36dp" android:src="@android:drawable/ic_media_previous"/>
+    <LinearLayout
+        android:id="@+id/bottom_left_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical|start"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-      <ImageButton android:background="@drawable/tv_item_bg" android:focusable="true" android:focusedByDefault="true" android:id="@+id/btn_bl_play_pause" android:layout_height="40dp" android:layout_marginEnd="4dp" android:layout_marginStart="4dp" android:layout_width="40dp" android:src="@android:drawable/ic_media_pause"/>
+      <ImageButton
+          android:id="@+id/btn_bl_prev"
+          android:layout_width="40dp"
+          android:layout_height="40dp"
+          android:background="@drawable/osd_btn_focus_bg"
+          android:focusable="true"
+          android:padding="6dp"
+          android:scaleType="centerInside"
+          android:src="@android:drawable/ic_media_previous" />
 
-      <ImageButton android:background="@drawable/tv_item_bg" android:focusable="true" android:id="@+id/btn_bl_next" android:layout_height="36dp" android:layout_width="36dp" android:src="@android:drawable/ic_media_next"/>
+      <ImageButton
+          android:id="@+id/btn_bl_play_pause"
+          android:layout_width="48dp"
+          android:layout_height="48dp"
+          android:layout_marginStart="6dp"
+          android:layout_marginEnd="6dp"
+          android:background="@drawable/osd_play_focus_bg"
+          android:focusable="true"
+          android:focusedByDefault="true"
+          android:padding="8dp"
+          android:scaleType="centerInside"
+          android:src="@android:drawable/ic_media_pause" />
+
+      <ImageButton
+          android:id="@+id/btn_bl_next"
+          android:layout_width="40dp"
+          android:layout_height="40dp"
+          android:background="@drawable/osd_btn_focus_bg"
+          android:focusable="true"
+          android:padding="6dp"
+          android:scaleType="centerInside"
+          android:src="@android:drawable/ic_media_next" />
     </LinearLayout>
-      
+
     <LinearLayout android:id="@+id/exo_time"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingStart="@dimen/exo_styled_bottom_bar_time_padding"
-        android:paddingEnd="@dimen/exo_styled_bottom_bar_time_padding"
-        android:paddingLeft="@dimen/exo_styled_bottom_bar_time_padding"
-        android:paddingRight="@dimen/exo_styled_bottom_bar_time_padding"
         android:layout_gravity="center_vertical|start"
-        android:layout_marginStart="136dp"
+        android:layout_marginStart="152dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
         android:layoutDirection="ltr">
 
       <TextView android:id="@+id/exo_position"
-          style="@style/ExoStyledControls.TimeText.Position"/>
+          style="@style/ExoStyledControls.TimeText.Position"
+          android:textColor="#FFFFFF"
+          android:textSize="14sp" />
 
       <TextView
-          style="@style/ExoStyledControls.TimeText.Separator"/>
+          style="@style/ExoStyledControls.TimeText.Separator"
+          android:textColor="#99FFFFFF"
+          android:textSize="14sp" />
 
       <TextView android:id="@+id/exo_duration"
-          style="@style/ExoStyledControls.TimeText.Duration"/>
-
+          style="@style/ExoStyledControls.TimeText.Duration"
+          android:textColor="#CCFFFFFF"
+          android:textSize="14sp" />
     </LinearLayout>
 
     <LinearLayout android:id="@+id/exo_basic_controls"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical|end"
+        android:gravity="center_vertical"
         android:layoutDirection="ltr">
 
       <ImageButton android:id="@+id/exo_vr"
@@ -62,7 +123,7 @@
 
       <ImageButton android:id="@+id/exo_repeat_toggle"
           style="@style/ExoStyledControls.Button.Bottom.RepeatToggle"/>
-        
+
       <ImageButton android:id="@+id/exo_subtitle"
           style="@style/ExoStyledControls.Button.Bottom.CC"/>
 
@@ -74,7 +135,6 @@
 
       <ImageButton android:id="@+id/exo_overflow_show"
           style="@style/ExoStyledControls.Button.Bottom.OverflowShow"/>
-
     </LinearLayout>
 
     <HorizontalScrollView android:id="@+id/exo_extra_controls_scroll_view"
@@ -90,23 +150,27 @@
 
         <ImageButton android:id="@+id/exo_overflow_hide"
             style="@style/ExoStyledControls.Button.Bottom.OverflowHide"/>
-
       </LinearLayout>
-
     </HorizontalScrollView>
 
   </FrameLayout>
 
   <com.brouken.player.CustomDefaultTimeBar android:id="@+id/exo_progress"
       android:layout_width="match_parent"
-      android:layout_height="@dimen/exo_styled_progress_layout_height"
+      android:layout_height="28dp"
       android:layout_gravity="bottom"
-      android:layout_marginBottom="@dimen/exo_styled_progress_margin_bottom"
-      app:bar_height="@dimen/exo_styled_progress_bar_height"
-      app:bar_gravity="bottom"
-      app:touch_target_height="@dimen/exo_styled_progress_touch_target_height"
-      app:scrubber_enabled_size="@dimen/exo_styled_progress_enabled_thumb_size"
-      app:scrubber_dragged_size="@dimen/exo_styled_progress_dragged_thumb_size"
+      android:layout_marginStart="24dp"
+      android:layout_marginEnd="24dp"
+      android:layout_marginBottom="66dp"
+      app:bar_height="4dp"
+      app:bar_gravity="center"
+      app:touch_target_height="28dp"
+      app:played_color="#00E5FF"
+      app:scrubber_color="#FFFFFF"
+      app:buffered_color="#55FFFFFF"
+      app:unplayed_color="#33FFFFFF"
+      app:scrubber_enabled_size="14dp"
+      app:scrubber_dragged_size="18dp"
       app:ad_marker_width="@dimen/marker_width"/>
 
   <LinearLayout android:id="@+id/exo_minimal_controls"
@@ -120,7 +184,6 @@
 
     <ImageButton android:id="@+id/exo_minimal_fullscreen"
         style="@style/ExoStyledControls.Button.Bottom.FullScreen"/>
-
   </LinearLayout>
 
   <LinearLayout
@@ -159,25 +222,24 @@
     <ImageButton android:id="@+id/next"
         style="@style/ExoStyledControls.Button.Center.Secondary"
         android:src="@drawable/exo_styled_controls_next"/>
-
   </LinearLayout>
 
   <View android:id="@+id/exo_top"
       android:layout_width="match_parent"
       android:layout_height="0dp"
-      android:background="@color/exo_black_opacity_70"
+      android:background="@android:color/transparent"
       android:layout_gravity="top" />
 
   <View android:id="@+id/exo_left"
-    android:layout_width="0dp"
-    android:layout_height="match_parent"
-    android:background="@color/exo_black_opacity_70"
-    android:layout_gravity="left" />
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:background="@android:color/transparent"
+      android:layout_gravity="left" />
 
   <View android:id="@+id/exo_right"
       android:layout_width="0dp"
       android:layout_height="match_parent"
-      android:background="@color/exo_black_opacity_70"
+      android:background="@android:color/transparent"
       android:layout_gravity="right" />
 
 </merge>
