@@ -189,6 +189,7 @@ public class PlayerActivity extends Activity {
 
     private CoordinatorLayout coordinatorLayout;
     private TextView titleView;
+    private LinearLayout osdBadgeContainer;
     private ImageButton buttonOpen;
     private ImageButton buttonPiP;
     private ImageButton buttonAspectRatio;
@@ -862,6 +863,7 @@ public class PlayerActivity extends Activity {
                     ? (isAnySoundProcessingActive() ? "Audio: Passthrough (Sound Modes paused)" : "Audio: Passthrough")
                     : "Audio: PCM";
             switchPassthroughMode(targetPt, msg);
+            refreshOsdBadges();
             resetHideCallbacks();
         });
         buttonSync = new TextView(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
@@ -998,6 +1000,14 @@ public class PlayerActivity extends Activity {
 
         exoBasicControls.addView(horizontalScrollView);
 
+        osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
+        for (int i = 0; i < controls.getChildCount(); i++) {
+            View child = controls.getChildAt(i);
+            if (child != null) {
+                child.setBackgroundResource(R.drawable.osd_btn_focus_bg);
+            }
+        }
+        
         if (Build.VERSION.SDK_INT > 23) {
             horizontalScrollView.setOnScrollChangeListener((view, i, i1, i2, i3) -> resetHideCallbacks());
         }
@@ -1633,6 +1643,12 @@ public class PlayerActivity extends Activity {
         mPrefs.updateSubtitle(uri);
     }
 
+    private void refreshOsdBadges() {
+        if (osdBadgeContainer != null) {
+            OsdBadgeHelper.updateBadges(this, osdBadgeContainer, player, passthroughEnabled);
+        }
+    }
+    
     public void initializePlayer() {
 
         if (player != null) {
@@ -2260,6 +2276,7 @@ public class PlayerActivity extends Activity {
                     && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
                 saveVideoAudioPreference(false);
             }
+            refreshOsdBadges();
         }
         
         @Override
@@ -2497,6 +2514,7 @@ public class PlayerActivity extends Activity {
             if (mPrefs != null) {
                 mPrefs.speed = playbackParameters.speed;
             }
+            refreshOsdBadges();
         }
 
             @Override
@@ -2534,6 +2552,7 @@ public class PlayerActivity extends Activity {
                 final Uri keptExtAudio = externalAudioUri;
                 final Uri keptExtSub = externalSubtitleUri;
                 passthroughEnabled = false;
+                refreshOsdBadges();
                 if (buttonPassthrough != null) buttonPassthrough.setText("PCM");
                 Utils.showText(playerView, "Audio PT failed — switched to PCM", 2000);
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
@@ -4513,6 +4532,7 @@ public class PlayerActivity extends Activity {
                 }
             }
         }
+        refreshOsdBadges();
     }
 
     private String resolveTrackLanguageName(String langCode) {
