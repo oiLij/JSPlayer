@@ -1725,10 +1725,32 @@ public class PlayerActivity extends Activity {
             }
         };
 
-        DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
+        DefaultExtractorsFactory baseExtractorsFactory = new DefaultExtractorsFactory()
                 .setSubtitleParserFactory(subtitleParserFactory)
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
                 .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE);
+
+        androidx.media3.extractor.ExtractorsFactory extractorsFactory = new androidx.media3.extractor.ExtractorsFactory() {
+            private androidx.media3.extractor.Extractor[] wrap(androidx.media3.extractor.Extractor[] extractors) {
+                for (int i = 0; i < extractors.length; i++) {
+                    if (extractors[i] instanceof androidx.media3.extractor.mkv.MatroskaExtractor) {
+                        extractors[i] = new FallbackSeekableMatroskaExtractor(extractors[i]);
+                    }
+                }
+                return extractors;
+            }
+
+            @Override
+            public androidx.media3.extractor.Extractor[] createExtractors() {
+                return wrap(baseExtractorsFactory.createExtractors());
+            }
+
+            @Override
+            public androidx.media3.extractor.Extractor[] createExtractors(
+                    Uri uri, java.util.Map<String, java.util.List<String>> responseHeaders) {
+                return wrap(baseExtractorsFactory.createExtractors(uri, responseHeaders));
+            }
+        };
 
         MediaCodecUtil.setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
 
@@ -2504,6 +2526,38 @@ public class PlayerActivity extends Activity {
                     }
                     return;
                 }
+
+            if (error.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED
+                    && passthroughEnabled && haveMedia) {
+                final long curPos = player != null ? player.getCurrentPosition() : 0L;
+                final boolean wasPlaying = player != null && player.getPlayWhenReady();
+                final Uri keptExtAudio = externalAudioUri;
+                final Uri keptExtSub = externalSubtitleUri;
+                passthroughEnabled = false;
+                if (buttonPassthrough != null) buttonPassthrough.setText("PCM");
+                Utils.showText(playerView, "Audio PT failed — switched to PCM", 2000);
+                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    suppressResumeDialogOnce = true;
+                    releasePlayer(true);
+                    if (keptExtAudio != null) {
+                        externalAudioUri = keptExtAudio;
+                        externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                        selectExternalAudioPending = true;
+                    }
+                    if (keptExtSub != null) {
+                        externalSubtitleUri = keptExtSub;
+                        externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                    }
+                    initializePlayer();
+                    if (player != null) {
+                        if (curPos > 0) player.seekTo(curPos);
+                        if (wasPlaying) player.play();
+                    }
+                }, 300);
+                return;
+            }
+                
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
