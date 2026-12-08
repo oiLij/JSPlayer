@@ -47,7 +47,7 @@
           android:layout_width="wrap_content"
           android:layout_height="wrap_content"
           android:textColor="#FFFFFF"
-          android:textSize="22sp"
+          android:textSize="25sp"
           android:fontFamily="sans-serif-medium" />
 
       <TextView
@@ -56,13 +56,13 @@
           android:layout_height="wrap_content"
           android:layout_marginTop="2dp"
           android:textColor="#99FFFFFF"
-          android:textSize="12sp" />
+          android:textSize="14sp" />
     </LinearLayout>
   </FrameLayout>
 
   <!-- Timestamps directly above the full-width seekbar -->
   <FrameLayout
-      android:id="@+id/exo_time"
+      android:id="@+id/osd_time_row"
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
       android:layout_gravity="bottom"
@@ -76,15 +76,21 @@
         style="@style/ExoStyledControls.TimeText.Position"
         android:layout_gravity="start"
         android:textColor="#FFFFFF"
-        android:textSize="13sp" />
+        android:textSize="14sp" />
 
     <TextView
         android:id="@+id/exo_duration"
         style="@style/ExoStyledControls.TimeText.Duration"
         android:layout_gravity="end"
         android:textColor="#CCFFFFFF"
-        android:textSize="13sp" />
+        android:textSize="14sp" />
   </FrameLayout>
+
+  <View
+      android:id="@+id/exo_time"
+      android:layout_width="0dp"
+      android:layout_height="0dp"
+      android:visibility="gone" />
 
   <com.brouken.player.CustomDefaultTimeBar android:id="@+id/exo_progress"
       android:layout_width="match_parent"
