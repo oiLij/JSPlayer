@@ -32,19 +32,19 @@ public class OsdBadgeHelper {
         tile.setClickable(true);
         tile.setBackgroundResource(R.drawable.osd_btn_focus_bg);
 
-        int padH = dp(ctx, 10);
+        int padH = dp(ctx, 12);
         int padV = dp(ctx, 5);
         tile.setPadding(padH, padV, padH, padV);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(ctx, 50));
+                dp(ctx, 58));
         lp.setMarginStart(dp(ctx, 4));
         tile.setLayoutParams(lp);
 
         ImageView iv = new ImageView(ctx);
         iv.setImageResource(iconRes);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 22), dp(ctx, 22)));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 26), dp(ctx, 26)));
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         tile.addView(iv);
 
@@ -52,7 +52,7 @@ public class OsdBadgeHelper {
         tv.setTag("osd_tile_label");
         tv.setText(label);
         tv.setTextColor(Color.parseColor("#E6FFFFFF"));
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setIncludeFontPadding(false);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
