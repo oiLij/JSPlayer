@@ -399,6 +399,10 @@ public class PlayerActivity extends Activity {
     private TextView osdClockView;
     private TextView osdEndsAtView;
     private View tilePassthrough;
+    private View tileSubtitle;
+    private View tileSync;
+    private TextView osdSeekPill;
+    private long scrubStartPosMs = -1L;
     
     private boolean restoreOrientationLock;
     private boolean restorePlayState;
@@ -987,17 +991,51 @@ public class PlayerActivity extends Activity {
         osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
         osdClockView = playerView.findViewById(R.id.osd_clock);
         osdEndsAtView = playerView.findViewById(R.id.osd_ends_at);
+tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
+        tileSubtitle = OsdBadgeHelper.createLabeledTile(this, exoSubtitle, R.drawable.ic_osd_cc, "CC");
+        tileSync = OsdBadgeHelper.createLabeledTile(this, buttonSync, R.drawable.ic_osd_sync, "Sync");
 
-        tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonOpen, R.drawable.ic_osd_folder, "Files"));
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSubtitle, R.drawable.ic_osd_cc, "CC"));
+        controls.addView(tileSubtitle);
         controls.addView(tilePassthrough);
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSync, R.drawable.ic_osd_sync, "Sync"));
+        controls.addView(tileSync);
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect"));
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSubExtra, R.drawable.ic_osd_more, "More"));
         controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSettings, R.drawable.ic_osd_settings, "Settings"));
-        
-        exoBasicControls.addView(horizontalScrollView);        osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
+
+        exoBasicControls.addView(horizontalScrollView);
+
+        // 1.1x D-pad focus scale on Prev / Play-Pause / Next
+        OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_prev));
+        OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_play_pause));
+        OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_next));
+
+        // Floating seek-delta pill while scrubbing
+        osdSeekPill = playerView.findViewById(R.id.osd_seek_pill);
+        if (timeBar != null && osdSeekPill != null) {
+            timeBar.addListener(new androidx.media3.ui.TimeBar.OnScrubListener() {
+                @Override
+                public void onScrubStart(androidx.media3.ui.TimeBar tb, long position) {
+                    scrubStartPosMs = player != null ? player.getCurrentPosition() : position;
+                    osdSeekPill.setText(OsdBadgeHelper.formatSeekDelta(0L, position));
+                    osdSeekPill.setVisibility(View.VISIBLE);
+                }
+
+                @Override
+                public void onScrubMove(androidx.media3.ui.TimeBar tb, long position) {
+                    long base = scrubStartPosMs >= 0 ? scrubStartPosMs : position;
+                    osdSeekPill.setText(OsdBadgeHelper.formatSeekDelta(position - base, position));
+                    osdSeekPill.setVisibility(View.VISIBLE);
+                }
+
+                @Override
+                public void onScrubStop(androidx.media3.ui.TimeBar tb, long position, boolean canceled) {
+                    scrubStartPosMs = -1L;
+                    osdSeekPill.setVisibility(View.GONE);
+                }
+            });
+        } 
+        osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
         for (int i = 0; i < controls.getChildCount(); i++) {
             View child = controls.getChildAt(i);
             if (child != null) {
@@ -1643,6 +1681,15 @@ public class PlayerActivity extends Activity {
     private void refreshOsdBadges() {
         OsdBadgeHelper.updateTopBar(this, osdBadgeContainer, osdClockView, osdEndsAtView, player, passthroughEnabled);
         OsdBadgeHelper.updateTileLabel(tilePassthrough, passthroughEnabled ? "PT" : "PCM");
+        OsdBadgeHelper.setTileTint(tilePassthrough, passthroughEnabled ? OsdBadgeHelper.COLOR_CYAN : OsdBadgeHelper.COLOR_AMBER);
+        OsdBadgeHelper.setTileTint(tileSubtitle, OsdBadgeHelper.isSubtitleActive(player) ? OsdBadgeHelper.COLOR_CYAN : OsdBadgeHelper.COLOR_WHITE);
+        if (titleView != null && titleView.getText() != null) {
+            String raw = titleView.getText().toString();
+            String cleaned = OsdBadgeHelper.cleanTitle(raw);
+            if (!cleaned.isEmpty() && !cleaned.equals(raw)) {
+                titleView.setText(cleaned);
+            }
+        }
     }
     
     public void initializePlayer() {
