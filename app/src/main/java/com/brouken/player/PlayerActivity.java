@@ -189,7 +189,6 @@ public class PlayerActivity extends Activity {
 
     private CoordinatorLayout coordinatorLayout;
     private TextView titleView;
-    private LinearLayout osdBadgeContainer;
     private ImageButton buttonOpen;
     private ImageButton buttonPiP;
     private ImageButton buttonAspectRatio;
@@ -396,7 +395,11 @@ public class PlayerActivity extends Activity {
     private ProgressBar loadingProgressBar;
     private PlayerControlView controlView;
     private CustomDefaultTimeBar timeBar;
-
+    private LinearLayout osdBadgeContainer;
+    private TextView osdClockView;
+    private TextView osdEndsAtView;
+    private View tilePassthrough;
+    
     private boolean restoreOrientationLock;
     private boolean restorePlayState;
     private boolean restorePlayStateAllowed;
@@ -981,26 +984,19 @@ public class PlayerActivity extends Activity {
         final HorizontalScrollView horizontalScrollView = (HorizontalScrollView) getLayoutInflater().inflate(R.layout.controls, null);
         final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
 
-        controls.addView(buttonOpen);
-        controls.addView(exoSubtitle);
-        controls.addView(buttonPassthrough);
-        controls.addView(buttonSync);
-        controls.addView(buttonSubExtra);
-        controls.addView(buttonAspectRatio);
-        if (Utils.isPiPSupported(this) && buttonPiP != null) {
-            controls.addView(buttonPiP);
-        }
-        if (mPrefs.repeatToggle) {
-            controls.addView(exoRepeat);
-        }
-        if (!isTvBox) {
-            controls.addView(buttonRotation);
-        }
-        controls.addView(exoSettings);
-
-        exoBasicControls.addView(horizontalScrollView);
-
         osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
+        osdClockView = playerView.findViewById(R.id.osd_clock);
+        osdEndsAtView = playerView.findViewById(R.id.osd_ends_at);
+
+        tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonOpen, R.drawable.ic_osd_audio, "Audio"));
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSubtitle, R.drawable.ic_osd_cc, "CC"));
+        controls.addView(tilePassthrough);
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSync, R.drawable.ic_osd_sync, "Sync"));
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect"));
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSubExtra, R.drawable.ic_osd_more, "More"));
+
+        exoBasicControls.addView(horizontalScrollView);        osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
         for (int i = 0; i < controls.getChildCount(); i++) {
             View child = controls.getChildAt(i);
             if (child != null) {
@@ -1644,9 +1640,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void refreshOsdBadges() {
-        if (osdBadgeContainer != null) {
-            OsdBadgeHelper.updateBadges(this, osdBadgeContainer, player, passthroughEnabled);
-        }
+        OsdBadgeHelper.updateTopBar(this, osdBadgeContainer, osdClockView, osdEndsAtView, player, passthroughEnabled);
+        OsdBadgeHelper.updateTileLabel(tilePassthrough, passthroughEnabled ? "PT" : "PCM");
     }
     
     public void initializePlayer() {
