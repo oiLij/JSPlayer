@@ -1,6 +1,7 @@
 package com.brouken.player;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.util.TypedValue;
@@ -21,8 +22,61 @@ import androidx.media3.exoplayer.ExoPlayer;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class OsdBadgeHelper {
+
+    public static final int COLOR_CYAN = Color.parseColor("#00E5FF");
+    public static final int COLOR_AMBER = Color.parseColor("#FFB300");
+    public static final int COLOR_WHITE = Color.parseColor("#E6FFFFFF");
+
+    private static final Pattern EPISODE_PATTERN = Pattern.compile("(?i)\\b(S\\d{1,2}E\\d{1,3})\\b");
+    private static final Pattern YEAR_PATTERN = Pattern.compile("\\b(19\\d{2}|20\\d{2})\\b");
+    private static final Pattern JUNK_CUT_PATTERN = Pattern.compile(
+            "(?i)\\b(2160p|1080p|720p|480p|4K|UHD|HDR10\\+?|HDR|DoVi|DV|BluRay|BDRip|WEBRip|WEB-DL|DSNP|NF|AMZN|x265|x264|HEVC|AVC|AV1|DDP\\d?\\.?\\d?|EAC3|AC3|DTS|Atmos|ESub|Multi|Dual|Hindi|Tamil|Telugu|English)\\b.*");
+
+    public static String cleanTitle(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "";
+        String s = raw.trim();
+        // Strip file extension
+        s = s.replaceFirst("(?i)\\.(mkv|mp4|avi|mov|webm|ts|m2ts|flac|mp3|m4a)$", "");
+        // Strip [Group] tags
+        s = s.replaceAll("\\[[^\\]]*\\]", " ");
+        // Replace dots/underscores with spaces
+        s = s.replace('.', ' ').replace('_', ' ').replaceAll("\\s+", " ").trim();
+
+        // Series: "Show Name • S03E071"
+        Matcher ep = EPISODE_PATTERN.matcher(s);
+        if (ep.find()) {
+            String show = s.substring(0, ep.start()).replaceAll("[-–—\\s]+$", "").trim();
+            String code = ep.group(1).toUpperCase(Locale.US);
+            return show.isEmpty() ? code : (show + " • " + code);
+        }
+
+        // Movie: "Movie Name (2019)"
+        Matcher yr = YEAR_PATTERN.matcher(s);
+        if (yr.find() && yr.start() > 2) {
+            String title = s.substring(0, yr.start()).replaceAll("[(\\[\\-–—\\s]+$", "").trim();
+            if (!title.isEmpty()) {
+                return title + " (" + yr.group(1) + ")";
+            }
+        }
+
+        // Fallback: cut release tags
+        String cut = JUNK_CUT_PATTERN.matcher(s).replaceAll("").replaceAll("[-–—\\s]+$", "").trim();
+        return cut.isEmpty() ? raw : cut;
+    }
+
+    public static void attachFocusScale(View v) {
+        if (v == null) return;
+        View.OnFocusChangeListener existing = v.getOnFocusChangeListener();
+        v.setOnFocusChangeListener((view, hasFocus) -> {
+            if (existing != null) existing.onFocusChange(view, hasFocus);
+            float scale = hasFocus ? 1.10f : 1.0f;
+            view.animate().scaleX(scale).scaleY(scale).setDuration(120).start();
+        });
+    }
 
     public static View createLabeledTile(Context ctx, View originalButton, @DrawableRes int iconRes, String label) {
         LinearLayout tile = new LinearLayout(ctx);
@@ -43,6 +97,7 @@ public class OsdBadgeHelper {
         tile.setLayoutParams(lp);
 
         ImageView iv = new ImageView(ctx);
+        iv.setTag("osd_tile_icon");
         iv.setImageResource(iconRes);
         iv.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 26), dp(ctx, 26)));
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -51,7 +106,7 @@ public class OsdBadgeHelper {
         TextView tv = new TextView(ctx);
         tv.setTag("osd_tile_label");
         tv.setText(label);
-        tv.setTextColor(Color.parseColor("#E6FFFFFF"));
+        tv.setTextColor(COLOR_WHITE);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         tv.setIncludeFontPadding(false);
         LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(
@@ -65,6 +120,7 @@ public class OsdBadgeHelper {
             if (originalButton != null) originalButton.performClick();
         });
         tile.setOnLongClickListener(v -> originalButton != null && originalButton.performLongClick());
+        attachFocusScale(tile);
         return tile;
     }
 
@@ -72,6 +128,44 @@ public class OsdBadgeHelper {
         if (tile == null) return;
         TextView tv = tile.findViewWithTag("osd_tile_label");
         if (tv != null) tv.setText(newLabel);
+    }
+
+    public static void setTileTint(View tile, int color) {
+        if (tile == null) return;
+        ImageView iv = tile.findViewWithTag("osd_tile_icon");
+        if (iv != null) iv.setImageTintList(ColorStateList.valueOf(color));
+        TextView tv = tile.findViewWithTag("osd_tile_label");
+        if (tv != null) tv.setTextColor(color);
+    }
+
+    public static boolean isSubtitleActive(ExoPlayer player) {
+        if (player == null) return false;
+        Tracks tracks = player.getCurrentTracks();
+        if (tracks == null) return false;
+        for (Tracks.Group group : tracks.getGroups()) {
+            if (group.getType() == C.TRACK_TYPE_TEXT && group.isSelected()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static String formatSeekDelta(long deltaMs, long targetPosMs) {
+        long sec = Math.round(deltaMs / 1000.0);
+        String sign = sec >= 0 ? "+" : "-";
+        long absSec = Math.abs(sec);
+        String deltaStr = absSec >= 60
+                ? String.format(Locale.US, "%s%dm %02ds", sign, absSec / 60, absSec % 60)
+                : String.format(Locale.US, "%s%ds", sign, absSec);
+
+        long totalSec = Math.max(0L, targetPosMs / 1000L);
+        long h = totalSec / 3600L;
+        long m = (totalSec % 3600L) / 60L;
+        long s = totalSec % 60L;
+        String posStr = h > 0
+                ? String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+                : String.format(Locale.US, "%02d:%02d", m, s);
+        return deltaStr + "   " + posStr;
     }
 
     public static void updateTopBar(Context ctx, LinearLayout badgeContainer, TextView clockView,
@@ -96,51 +190,36 @@ public class OsdBadgeHelper {
             }
         }
 
-        // 1. Flat HDR10 / DV logo
         if (videoFormat != null) {
             String hdr = formatHdr(videoFormat);
-            if (hdr != null) {
-                addFlatItem(ctx, badgeContainer, R.drawable.ic_badge_hdr, hdr, 0, Color.parseColor("#E6FFFFFF"), false);
-            }
+            if (hdr != null) addFlatItem(ctx, badgeContainer, R.drawable.ic_badge_hdr, hdr, 0, COLOR_WHITE, false);
         }
-
-        // 2. Flat Dolby Double-D / Audio logo
         if (audioFormat != null) {
             String audioLabel = formatAudio(audioFormat);
             if (audioLabel != null) {
                 int icon = isDolby(audioFormat) ? R.drawable.ic_badge_dolby : 0;
-                addFlatItem(ctx, badgeContainer, icon, audioLabel, 0, Color.parseColor("#E6FFFFFF"), false);
+                addFlatItem(ctx, badgeContainer, icon, audioLabel, 0, COLOR_WHITE, false);
             }
         }
-
-        // 3. Thin-bordered 1080p / 4K logo
         if (videoFormat != null && videoFormat.height > 0) {
             String res = formatResolution(videoFormat.width, videoFormat.height);
-            addFlatItem(ctx, badgeContainer, 0, res, R.drawable.osd_res_outline, Color.parseColor("#E6FFFFFF"), true);
+            addFlatItem(ctx, badgeContainer, 0, res, R.drawable.osd_res_outline, COLOR_WHITE, true);
         }
-
-        // 4. Flat HEVC / AVC / AV1 text
         if (videoFormat != null) {
             String vCodec = formatVideoCodec(videoFormat);
-            if (vCodec != null) {
-                addFlatItem(ctx, badgeContainer, 0, vCodec, 0, Color.parseColor("#CCFFFFFF"), false);
-            }
+            if (vCodec != null) addFlatItem(ctx, badgeContainer, 0, vCodec, 0, Color.parseColor("#CCFFFFFF"), false);
         }
-
-        // 5. Compact Cyan PT / Amber PCM pill
         if (passthroughEnabled) {
-            addFlatItem(ctx, badgeContainer, 0, "PT", R.drawable.osd_badge_pt_bg, Color.parseColor("#00E5FF"), true);
+            addFlatItem(ctx, badgeContainer, 0, "PT", R.drawable.osd_badge_pt_bg, COLOR_CYAN, true);
         } else {
-            addFlatItem(ctx, badgeContainer, 0, "PCM", R.drawable.osd_badge_pcm_bg, Color.parseColor("#FFB300"), true);
+            addFlatItem(ctx, badgeContainer, 0, "PCM", R.drawable.osd_badge_pcm_bg, COLOR_AMBER, true);
         }
     }
 
     public static void updateClock(TextView clockView, TextView endsAtView, ExoPlayer player) {
         SimpleDateFormat fmt = new SimpleDateFormat("hh:mm a", Locale.getDefault());
         long now = System.currentTimeMillis();
-        if (clockView != null) {
-            clockView.setText(fmt.format(new Date(now)));
-        }
+        if (clockView != null) clockView.setText(fmt.format(new Date(now)));
         if (endsAtView != null) {
             if (player != null && player.getDuration() > 0 && player.getDuration() != C.TIME_UNSET) {
                 long remMs = Math.max(0L, player.getDuration() - player.getCurrentPosition());
