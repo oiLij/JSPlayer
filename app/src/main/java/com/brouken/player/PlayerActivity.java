@@ -989,13 +989,14 @@ public class PlayerActivity extends Activity {
         osdEndsAtView = playerView.findViewById(R.id.osd_ends_at);
 
         tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonOpen, R.drawable.ic_osd_audio, "Audio"));
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonOpen, R.drawable.ic_osd_folder, "Files"));
         controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSubtitle, R.drawable.ic_osd_cc, "CC"));
         controls.addView(tilePassthrough);
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSync, R.drawable.ic_osd_sync, "Sync"));
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect"));
         controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSubExtra, R.drawable.ic_osd_more, "More"));
-
+        controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSettings, R.drawable.ic_osd_settings, "Settings"));
+        
         exoBasicControls.addView(horizontalScrollView);        osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
         for (int i = 0; i < controls.getChildCount(); i++) {
             View child = controls.getChildAt(i);
