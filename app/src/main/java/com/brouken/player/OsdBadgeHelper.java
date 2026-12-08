@@ -171,7 +171,7 @@ public class OsdBadgeHelper {
         if (iconRes != 0) {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);
-            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(ctx, 15), dp(ctx, 15));
+            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(ctx, 18), dp(ctx, 18));
             ivLp.setMarginEnd(dp(ctx, 4));
             iv.setLayoutParams(ivLp);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -181,7 +181,7 @@ public class OsdBadgeHelper {
         TextView tv = new TextView(ctx);
         tv.setText(label);
         tv.setTextColor(textColor);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setIncludeFontPadding(false);
         item.addView(tv);
