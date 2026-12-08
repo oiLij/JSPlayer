@@ -60,6 +60,23 @@
     </LinearLayout>
   </FrameLayout>
 
+  <!-- Floating Seek-Delta Pill (visible while scrubbing) -->
+  <TextView
+      android:id="@+id/osd_seek_pill"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:layout_gravity="bottom|center_horizontal"
+      android:layout_marginBottom="126dp"
+      android:background="@drawable/osd_seek_pill_bg"
+      android:paddingStart="14dp"
+      android:paddingTop="6dp"
+      android:paddingEnd="14dp"
+      android:paddingBottom="6dp"
+      android:textColor="#FFFFFF"
+      android:textSize="14sp"
+      android:fontFamily="sans-serif-medium"
+      android:visibility="gone" />
+    
   <!-- Timestamps directly above the full-width seekbar -->
   <FrameLayout
       android:id="@+id/osd_time_row"
@@ -68,7 +85,7 @@
       android:layout_gravity="bottom"
       android:layout_marginStart="28dp"
       android:layout_marginEnd="28dp"
-      android:layout_marginBottom="100dp"
+      android:layout_marginBottom="110dp"
       android:layoutDirection="ltr">
 
     <TextView
@@ -98,7 +115,7 @@
       android:layout_gravity="bottom"
       android:layout_marginStart="24dp"
       android:layout_marginEnd="24dp"
-      android:layout_marginBottom="74dp"
+      android:layout_marginBottom="84dp"
       app:bar_height="4dp"
       app:bar_gravity="center"
       app:touch_target_height="26dp"
@@ -109,15 +126,19 @@
       app:scrubber_enabled_size="14dp"
       app:scrubber_dragged_size="18dp"
       app:ad_marker_width="@dimen/marker_width"/>
-
-  <FrameLayout android:id="@+id/exo_bottom_bar"
+    
+<FrameLayout android:id="@+id/exo_bottom_bar"
       android:layout_width="match_parent"
       android:layout_height="72dp"
       android:layout_gravity="bottom"
-      android:background="@android:color/transparent"
-      android:paddingStart="20dp"
-      android:paddingEnd="20dp"
-      android:paddingBottom="6dp"
+      android:layout_marginStart="20dp"
+      android:layout_marginEnd="20dp"
+      android:layout_marginBottom="10dp"
+      android:background="@drawable/osd_dock_bg"
+      android:clipChildren="false"
+      android:clipToPadding="false"
+      android:paddingStart="16dp"
+      android:paddingEnd="16dp"
       android:layoutDirection="ltr">
 
     <LinearLayout
