@@ -64,7 +64,6 @@ public class TvPlayerDrawer {
         root.setBackgroundResource(R.drawable.tv_drawer_bg);
         root.setPadding(dp(ctx, 18), dp(ctx, 18), dp(ctx, 18), dp(ctx, 18));
 
-        // Header
         TextView header = new TextView(ctx);
         header.setText(headerTitle);
         header.setTextColor(Color.WHITE);
@@ -80,7 +79,6 @@ public class TvPlayerDrawer {
         topLine.setLayoutParams(lineLp);
         root.addView(topLine);
 
-        // Scrollable list
         ScrollView scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout list = new LinearLayout(ctx);
@@ -166,8 +164,8 @@ public class TvPlayerDrawer {
             w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            lp.width = dp(ctx, 340);
-            lp.height = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.88f);
+            lp.width = dp(ctx, 350);
+            lp.height = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.90f);
             lp.x = dp(ctx, 16);
             w.setAttributes(lp);
         }
@@ -219,18 +217,16 @@ public class TvPlayerDrawer {
         if (rows.isEmpty()) {
             rows.add(new RowItem("No tracks available", null, false, null));
         }
-
         if (footerRows != null && !footerRows.isEmpty()) {
             rows.addAll(footerRows);
         }
-
         show(ctx, headerTitle, rows);
     }
 
     public static void showSpeedDrawer(Context ctx, ExoPlayer player, Runnable onChanged) {
         if (player == null) return;
         float current = player.getPlaybackParameters().speed;
-        float[] speeds = {0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f};
+        float[] speeds = {0.25f, 0.5f, 0.75f, 0.9f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f};
         List<RowItem> rows = new ArrayList<>();
         for (float s : speeds) {
             String label = (s == 1.0f) ? "1.0x (Normal)" : String.format(Locale.US, "%.2fx", s).replaceAll("0x$", "x");
