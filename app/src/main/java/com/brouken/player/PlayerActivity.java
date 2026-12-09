@@ -197,6 +197,8 @@ public class PlayerActivity extends Activity {
     private ImageButton buttonRotation;
     private TextView buttonPassthrough;
     private boolean passthroughEnabled = true;
+    private String keptAudioTrackId = null;
+    private String keptAudioTrackLang = null;
     private static final int SOUND_LEVEL_OFF = 0;
     private static final int SOUND_LEVEL_BALANCED = 1;
     private static final int SOUND_LEVEL_NIGHT = 2;
@@ -1691,6 +1693,45 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
             }
         }
     }
+    private void saveCurrentAudioTrack() {
+    if (player == null) return;
+    androidx.media3.common.Tracks tracks = player.getCurrentTracks();
+    for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+        if (g.getType() == androidx.media3.common.C.TRACK_TYPE_AUDIO && g.isSelected()) {
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSelected(i)) {
+                    androidx.media3.common.Format f = g.getTrackFormat(i);
+                    keptAudioTrackId = f.id;
+                    keptAudioTrackLang = f.language;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+private void restoreSavedAudioTrack() {
+    if (player == null || (keptAudioTrackId == null && keptAudioTrackLang == null)) return;
+    androidx.media3.common.Tracks tracks = player.getCurrentTracks();
+    for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+        if (g.getType() != androidx.media3.common.C.TRACK_TYPE_AUDIO) continue;
+        for (int i = 0; i < g.length; i++) {
+            androidx.media3.common.Format f = g.getTrackFormat(i);
+            boolean matchId = keptAudioTrackId != null && keptAudioTrackId.equals(f.id);
+            boolean matchLang = keptAudioTrackId == null && keptAudioTrackLang != null && keptAudioTrackLang.equals(f.language);
+            if (matchId || matchLang) {
+                player.setTrackSelectionParameters(
+                        player.getTrackSelectionParameters()
+                                .buildUpon()
+                                .setOverrideForType(new androidx.media3.common.TrackSelectionOverride(g.getMediaTrackGroup(), i))
+                                .build());
+                keptAudioTrackId = null;
+                keptAudioTrackLang = null;
+                return;
+            }
+        }
+    }
+}
     
     public void initializePlayer() {
 
@@ -1845,7 +1886,7 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
                 .setSubtitleParserFactory(subtitleParserFactory);
 
         androidx.media3.exoplayer.DefaultLoadControl loadControl = new androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(15000, 45000, 1000, 1500)
+                .setBufferDurationsMs(15000, 50000, 1000, 1500)
                 .setBackBuffer(20000, true)
                 .build();
         
@@ -1890,7 +1931,7 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
 
         player = playerBuilder.build();
         player.setSeekParameters(androidx.media3.exoplayer.SeekParameters.CLOSEST_SYNC);
-
+        
         boolean isAudioFile = mPrefs != null && mPrefs.mediaUri != null && isAudioUri(mPrefs.mediaUri);
         androidx.media3.common.AudioAttributes audioAttrs = new androidx.media3.common.AudioAttributes.Builder()
                 .setUsage(androidx.media3.common.C.USAGE_MEDIA)
@@ -2319,6 +2360,7 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
                     && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
                 saveVideoAudioPreference(false);
             }
+            saveCurrentAudioTrack();
             refreshOsdBadges();
         }
         
@@ -2594,6 +2636,7 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
                 final boolean wasPlaying = player != null && player.getPlayWhenReady();
                 final Uri keptExtAudio = externalAudioUri;
                 final Uri keptExtSub = externalSubtitleUri;
+                saveCurrentAudioTrack();
                 passthroughEnabled = false;
                 refreshOsdBadges();
                 if (buttonPassthrough != null) buttonPassthrough.setText("PCM");
@@ -4555,6 +4598,13 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
             final long resumePos = player.getCurrentPosition();
             final boolean wasPlaying = player.isPlaying();
             suppressResumeDialogOnce = true;
+            saveCurrentAudioTrack();
+            if (player != null) {
+                player.stop();
+                player.clearVideoSurface();
+            }
+            releasePlayer();
+            playerView.postDelayed(this::initializePlayer, 80);
             releasePlayer(true);
             if (keptExtAudio != null) {
                 externalAudioUri = keptExtAudio;
