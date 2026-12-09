@@ -1004,7 +1004,7 @@ public class PlayerActivity extends Activity {
         tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
 
         View tileSpeed = OsdBadgeHelper.createLabeledTile(this, null, R.drawable.ic_osd_speed, "Speed");
-        tileSpeed.setOnClickListener(v -> TvPlayerDrawer.showSpeedDrawer(this, player, this::refreshOsdBadges));
+        tileSpeed.setOnClickListener(v -> showPlaybackSpeedDialog());
 
         View tileAspect = OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect");
 
@@ -1721,6 +1721,11 @@ public class PlayerActivity extends Activity {
         java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
         footer.add(TvPlayerDrawer.RowItem.divider("AUDIO OPTIONS"));
         footer.add(new TvPlayerDrawer.RowItem(
+                "Sound Modes & Boost",
+                getSoundModeSummary() + (soundApplyGlobal ? " • All Videos" : ""),
+                isAnySoundProcessingActive(),
+                this::showSoundModesDialog));
+        footer.add(new TvPlayerDrawer.RowItem(
                 "Audio & Subtitle Sync",
                 (audioDelayMs != 0 || subtitleDelayMs != 0)
                         ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
@@ -1796,6 +1801,11 @@ public class PlayerActivity extends Activity {
     private void showPlayerSettingsDrawer() {
         java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
         rows.add(TvPlayerDrawer.RowItem.divider("PLAYBACK & MORE"));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Sound Modes & Boost",
+                getSoundModeSummary() + (soundApplyGlobal ? " • All Videos" : ""),
+                isAnySoundProcessingActive(),
+                this::showSoundModesDialog));
         rows.add(new TvPlayerDrawer.RowItem(
                 "Chapters",
                 "Jump to video chapters",
