@@ -401,7 +401,6 @@ public class PlayerActivity extends Activity {
     private TextView osdClockView;
     private TextView osdEndsAtView;
     private View tilePassthrough;
-    private View buttonSync;
     private View buttonSubExtra;
     private View tileSubtitle;
     private View tileSync;
