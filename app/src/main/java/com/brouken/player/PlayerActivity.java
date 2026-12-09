@@ -1018,6 +1018,17 @@ public class PlayerActivity extends Activity {
         controls.addView(tileSettings);
 
         exoBasicControls.addView(horizontalScrollView);
+
+        View btnNext = playerView.findViewById(R.id.btn_bl_next);
+        tileAudio.setId(View.generateViewId());
+        if (btnNext != null) {
+            btnNext.setNextFocusRightId(tileAudio.getId());
+            tileAudio.setNextFocusLeftId(R.id.btn_bl_next);
+        }
+        for (int i = 0; i < controls.getChildCount(); i++) {
+            controls.getChildAt(i).setNextFocusUpId(R.id.exo_progress);
+        }
+        
         // 1.1x D-pad focus scale on Prev / Play-Pause / Next
         OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_prev));
         OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_play_pause));
