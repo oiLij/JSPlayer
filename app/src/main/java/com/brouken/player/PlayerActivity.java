@@ -4052,7 +4052,7 @@ private void restoreSavedAudioTrack() {
         return getIntent() != null ? getIntent().getData() : null;
     }
 
-    private boolean isCurrentAudioTrackPassthrough() {
+    private boolean isCurrentAudioTrackPassthrough() { 
         if (!passthroughEnabled || player == null) return false;
         Format af = player.getAudioFormat();
         if (af == null) {
