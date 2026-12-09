@@ -1720,44 +1720,115 @@ public class PlayerActivity extends Activity {
     private void showAudioDrawer() {
         java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
         footer.add(TvPlayerDrawer.RowItem.divider("AUDIO OPTIONS"));
-        footer.add(new TvPlayerDrawer.RowItem("Audio Sync", "Adjust audio delay (ms)", false, () -> {
-            if (buttonSync != null) buttonSync.performClick();
-        }));
-        footer.add(new TvPlayerDrawer.RowItem("Load External Audio", "Pick local or LAN audio file", false, () -> {
-            // Swap with your direct external-audio picker method if separate
-            if (buttonSubExtra != null) buttonSubExtra.performClick();
-        }));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Audio & Subtitle Sync",
+                (audioDelayMs != 0 || subtitleDelayMs != 0)
+                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
+                        : "Adjust audio & subtitle delay",
+                false,
+                this::showAudioDelayDialog));
+        footer.add(new TvPlayerDrawer.RowItem(
+                externalAudioUri != null ? "External Audio (Attached)" : "Load External Audio",
+                "Pick local or LAN audio file",
+                externalAudioUri != null,
+                () -> {
+                    final boolean wasPlaying = player != null && player.isPlaying();
+                    if (wasPlaying) player.pause();
+                    ExternalAudioHelper.showSourceDialog(this, externalAudioUri != null, new ExternalAudioHelper.AudioSelectedCallback() {
+                        public void onAudioSelected(Uri u) { applyExternalAudio(u); }
+                        public void onAudioCleared() { applyExternalAudio(null); }
+                        public void onDialogClosedWithoutSelection() {
+                            if (wasPlaying && player != null) player.play();
+                        }
+                    });
+                }));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Default Audio & Subtitle Languages",
+                "Set preferred track languages",
+                false,
+                this::showDefaultLanguagesDialog));
         TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_AUDIO, "Audio Track", footer, this::refreshOsdBadges);
     }
 
     private void showSubtitleDrawer() {
         java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
         footer.add(TvPlayerDrawer.RowItem.divider("SUBTITLE OPTIONS"));
-        footer.add(new TvPlayerDrawer.RowItem("Subtitle Sync", "Adjust subtitle delay (ms)", false, () -> {
-            if (buttonSync != null) buttonSync.performClick();
-        }));
-        footer.add(new TvPlayerDrawer.RowItem("Load External Subtitle", "Pick .srt / .ass / .vtt file", false, () -> {
-            // Swap with your direct external-subtitle picker method if separate
-            if (buttonSubExtra != null) buttonSubExtra.performClick();
-        }));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Audio & Subtitle Sync",
+                (audioDelayMs != 0 || subtitleDelayMs != 0)
+                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
+                        : "Adjust audio & subtitle delay",
+                false,
+                this::showAudioDelayDialog));
+        footer.add(new TvPlayerDrawer.RowItem(
+                externalSubtitleUri != null ? "External Subtitle (Attached)" : "Load External Subtitle",
+                "Pick .srt / .ass / .vtt file",
+                externalSubtitleUri != null,
+                () -> {
+                    final boolean wasPlaying = player != null && player.isPlaying();
+                    if (wasPlaying) player.pause();
+                    ExternalAudioHelper.showSubtitleSourceDialog(this, externalSubtitleUri != null, new ExternalAudioHelper.AudioSelectedCallback() {
+                        public void onAudioSelected(Uri u) { applyExternalSubtitle(u); }
+                        public void onAudioCleared() { applyExternalSubtitle(null); }
+                        public void onDialogClosedWithoutSelection() {
+                            if (wasPlaying && player != null) player.play();
+                        }
+                    });
+                }));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Online Subtitle Search",
+                "Search & download subtitles online",
+                false,
+                this::showSubtitleSourceDialog));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Subtitle Style & Position",
+                "Font size, color, background & vertical offset",
+                false,
+                () -> SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this))));
+        footer.add(new TvPlayerDrawer.RowItem(
+                "Default Audio & Subtitle Languages",
+                "Set preferred track languages",
+                false,
+                this::showDefaultLanguagesDialog));
         TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_TEXT, "Subtitles", footer, this::refreshOsdBadges);
     }
-    
+
     private void showPlayerSettingsDrawer() {
         java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
         rows.add(TvPlayerDrawer.RowItem.divider("PLAYBACK & MORE"));
-        rows.add(new TvPlayerDrawer.RowItem("Audio & Subtitle Sync", "Adjust delay in milliseconds", false, () -> {
-            if (buttonSync != null) buttonSync.performClick();
-        }));
-        rows.add(new TvPlayerDrawer.RowItem("Subtitle & More Options", "External subs, styling, sound modes", false, () -> {
-            if (buttonSubExtra != null) buttonSubExtra.performClick();
-        }));
-        rows.add(new TvPlayerDrawer.RowItem("Chapters & ExoPlayer Menu", "Chapter list and track details", false, () -> {
-            if (exoSettings != null) exoSettings.performClick();
-        }));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Chapters",
+                "Jump to video chapters",
+                false,
+                this::showChaptersDialog));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Audio & Subtitle Sync",
+                (audioDelayMs != 0 || subtitleDelayMs != 0)
+                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
+                        : "Adjust delay in milliseconds",
+                false,
+                this::showAudioDelayDialog));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Subtitle Style & Position",
+                "Font size, color & position",
+                false,
+                () -> SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this))));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Online Subtitle Search",
+                "Search subtitles online",
+                false,
+                this::showSubtitleSourceDialog));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Default Languages",
+                "Preferred audio & subtitle languages",
+                false,
+                this::showDefaultLanguagesDialog));
         rows.add(TvPlayerDrawer.RowItem.divider("APP PREFERENCES"));
-        rows.add(new TvPlayerDrawer.RowItem("Main Settings", "Open full JSPlayer settings", false, () ->
-                startActivity(new Intent(this, SettingsActivity.class))));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Main Settings",
+                "Open full JSPlayer settings",
+                false,
+                () -> startActivity(new Intent(this, SettingsActivity.class))));
         TvPlayerDrawer.show(this, "Player Settings", rows);
     }
     
