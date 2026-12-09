@@ -3,7 +3,6 @@ package com.brouken.player;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -24,6 +23,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -32,6 +32,7 @@ import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -48,14 +49,26 @@ public class TvHomeActivity extends Activity {
     private static final int TYPE_REFRESH_NETWORK = 9901;
     private static final int TYPE_HISTORY_ITEM = 9902;
     private static final int TYPE_CLEAR_HISTORY = 9903;
+    private static final int TYPE_SOURCE_LOCAL = 9904;
+    private static final int TYPE_SOURCE_NETWORK = 9905;
+    private static final int TYPE_PINNED_FOLDER = 9906;
 
-    private static final String PREF_HISTORY = "tv_watch_history";
+    private static final int SORT_NAME_ASC = 0;
+    private static final int SORT_NAME_DESC = 1;
+    private static final int SORT_SIZE_DESC = 2;
+
+    private static final String PREF_HOME = "tv_home_prefs";
     private static final String KEY_HISTORY_JSON = "items_json";
+    private static final String KEY_PINS_JSON = "pinned_folders_json";
+    private static final String KEY_GRID_MODE = "browser_grid_mode";
+    private static final String KEY_SORT_MODE = "browser_sort_mode";
 
     private TextView tvHeader;
     private TextView tvClock;
     private TextView tvLanStatus;
     private TextView btnNowPlaying;
+    private TextView btnViewMode;
+    private TextView btnSortMode;
     private View heroResumeCard;
     private TextView heroTitle;
     private TextView heroSubtitle;
@@ -68,6 +81,7 @@ public class TvHomeActivity extends Activity {
 
     private final List<NetworkBrowser.NetItem> discoveredItems = new ArrayList<>();
     private final Set<String> discoveredKeys = new HashSet<>();
+    private List<NetworkBrowser.NetItem> rawFolderItems = new ArrayList<>();
 
     private NetworkBrowser.NetItem activeServer = null;
     private final Stack<String> pathStack = new Stack<>();
@@ -75,6 +89,8 @@ public class TvHomeActivity extends Activity {
 
     private int activeTab = TAB_HOME;
     private int hubScanGen = 0;
+    private boolean isGridMode = false;
+    private int sortMode = SORT_NAME_ASC;
 
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -92,18 +108,23 @@ public class TvHomeActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_tv_home);
 
+        isGridMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getBoolean(KEY_GRID_MODE, false);
+        sortMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getInt(KEY_SORT_MODE, SORT_NAME_ASC);
+
         tvHeader = findViewById(R.id.tv_header);
         tvClock = findViewById(R.id.tv_clock);
         tvLanStatus = findViewById(R.id.tv_lan_status);
         btnNowPlaying = findViewById(R.id.btn_now_playing);
+        btnViewMode = findViewById(R.id.btn_view_mode);
+        btnSortMode = findViewById(R.id.btn_sort_mode);
         heroResumeCard = findViewById(R.id.hero_resume_card);
         heroTitle = findViewById(R.id.hero_title);
         heroSubtitle = findViewById(R.id.hero_subtitle);
 
         tvList = findViewById(R.id.tv_list);
-        tvList.setLayoutManager(new LinearLayoutManager(this));
         adapter = new BrowserAdapter();
         tvList.setAdapter(adapter);
+        applyLayoutManager(false);
         networkBrowser = new NetworkBrowser();
 
         navHome = findViewById(R.id.nav_home);
@@ -111,6 +132,25 @@ public class TvHomeActivity extends Activity {
         navLocal = findViewById(R.id.nav_local);
         navNetwork = findViewById(R.id.nav_dlna);
         navSettings = findViewById(R.id.nav_settings);
+
+        btnViewMode.setOnClickListener(v -> {
+            isGridMode = !isGridMode;
+            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putBoolean(KEY_GRID_MODE, isGridMode).apply();
+            updateBrowserToolbar();
+            if (activeServer != null) {
+                applyLayoutManager(true);
+                renderSortedFolder();
+            }
+        });
+
+        btnSortMode.setOnClickListener(v -> {
+            sortMode = (sortMode + 1) % 3;
+            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putInt(KEY_SORT_MODE, sortMode).apply();
+            updateBrowserToolbar();
+            if (activeServer != null) {
+                renderSortedFolder();
+            }
+        });
 
         btnNowPlaying.setOnClickListener(v -> {
             Uri u = PlayerActivity.getBackgroundAudioUri();
@@ -134,6 +174,24 @@ public class TvHomeActivity extends Activity {
         navHome.requestFocus();
     }
 
+    private void applyLayoutManager(boolean allowGrid) {
+        if (allowGrid && isGridMode) {
+            tvList.setLayoutManager(new GridLayoutManager(this, 3));
+        } else {
+            tvList.setLayoutManager(new LinearLayoutManager(this));
+        }
+    }
+
+    private void updateBrowserToolbar() {
+        boolean inFolder = activeServer != null;
+        btnViewMode.setVisibility(inFolder ? View.VISIBLE : View.GONE);
+        btnSortMode.setVisibility(inFolder ? View.VISIBLE : View.GONE);
+        btnViewMode.setText(isGridMode ? "View: Grid" : "View: List");
+        String sortLabel = sortMode == SORT_NAME_DESC ? "Sort: Name Z-A"
+                : (sortMode == SORT_SIZE_DESC ? "Sort: Size" : "Sort: Name A-Z");
+        btnSortMode.setText(sortLabel);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -141,7 +199,7 @@ public class TvHomeActivity extends Activity {
         clockHandler.post(clockTick);
         updateNowPlayingButton();
         clockHandler.postDelayed(this::updateNowPlayingButton, 500);
-        if (activeServer == null && activeTab == TAB_HOME) {
+        if (activeServer == null && (activeTab == TAB_HOME || activeTab == TAB_HISTORY)) {
             refreshCurrentTab();
         }
     }
@@ -174,6 +232,8 @@ public class TvHomeActivity extends Activity {
         activeServer = null;
         pathStack.clear();
         titleStack.clear();
+        applyLayoutManager(false);
+        updateBrowserToolbar();
         navHome.setSelected(tab == TAB_HOME);
         navHistory.setSelected(tab == TAB_HISTORY);
         navNetwork.setSelected(tab == TAB_NETWORK);
@@ -182,10 +242,11 @@ public class TvHomeActivity extends Activity {
 
     private void refreshCurrentTab() {
         if (activeServer != null) return;
+        updateBrowserToolbar();
         if (activeTab == TAB_HOME) {
             tvHeader.setText("JSPlayer TV");
             bindHeroCard();
-            refreshHomeList();
+            refreshHomeLaunchpad();
         } else if (activeTab == TAB_HISTORY) {
             tvHeader.setText("Watch History");
             heroResumeCard.setVisibility(View.GONE);
@@ -205,7 +266,7 @@ public class TvHomeActivity extends Activity {
         }
         HistoryEntry latest = hist.get(0);
         heroTitle.setText(OsdBadgeHelper.cleanTitle(latest.title));
-        heroSubtitle.setText(latest.title);
+        heroSubtitle.setText(latest.timeLabel != null ? ("Last played • " + latest.timeLabel) : latest.title);
         heroResumeCard.setVisibility(View.VISIBLE);
         heroResumeCard.setOnClickListener(v -> launchPlayer(latest.url, latest.title, null, null, 0));
     }
@@ -217,7 +278,6 @@ public class TvHomeActivity extends Activity {
         if (networkBrowser != null) networkBrowser.stopMdnsDiscovery();
         tvLanStatus.setText("● Scanning LAN...");
 
-        // 1. DLNA SSDP scan
         DlnaBrowser.discoverServers(items -> {
             if (scanGen != hubScanGen) return;
             for (DlnaBrowser.DlnaItem d : items) {
@@ -234,7 +294,6 @@ public class TvHomeActivity extends Activity {
             }
         });
 
-        // 2. SMB & FTP mDNS scan (filtered by 800 ms live TCP check)
         networkBrowser.startMdnsDiscovery(this, item -> {
             if (scanGen != hubScanGen || item == null || item.host == null) return;
             final String key = item.protocol + ":" + item.host + ":" + item.port;
@@ -268,25 +327,23 @@ public class TvHomeActivity extends Activity {
         tvLanStatus.setText(n > 0 ? ("● " + n + " LAN Active") : "● LAN Ready");
     }
 
-    private void refreshHomeList() {
+    private void refreshHomeLaunchpad() {
         List<NetworkBrowser.NetItem> list = new ArrayList<>();
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "ONLINE LAN SERVERS", null, null, null, 0, null, null, null, false));
-        if (discoveredItems.isEmpty()) {
-            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "  Scanning for DLNA / SMB / FTP...", null, null, null, 0, null, null, null, false));
-        } else {
-            list.addAll(discoveredItems);
-        }
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "QUICK SOURCES", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(TYPE_SOURCE_LOCAL, "Local Storage & USB", null, null, null, 0, null, null, null, false));
+        int lanCount = discoveredItems.size() + NetworkBrowser.getSavedServers(this).size();
+        String netLabel = lanCount > 0 ? ("Network & LAN Servers (" + lanCount + " available)") : "Network & LAN Servers (FTP / SMB / DLNA)";
+        list.add(new NetworkBrowser.NetItem(TYPE_SOURCE_NETWORK, netLabel, null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "Direct Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
 
-        List<NetworkBrowser.NetItem> saved = NetworkBrowser.getSavedServers(this);
-        if (!saved.isEmpty()) {
-            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "SAVED SERVERS", null, null, null, 0, null, null, null, false));
-            list.addAll(saved);
+        List<PinnedFolder> pins = loadPins();
+        if (!pins.isEmpty()) {
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "PINNED FOLDERS (LONG-PRESS TO UNPIN)", null, null, null, 0, null, null, null, false));
+            for (int i = 0; i < pins.size(); i++) {
+                PinnedFolder p = pins.get(i);
+                list.add(new NetworkBrowser.NetItem(TYPE_PINNED_FOLDER, p.title, String.valueOf(i), p.protocol, p.host, p.port, p.user, p.pass, p.path, false));
+            }
         }
-
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "QUICK ACTIONS", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "Refresh LAN Scan", null, null, null, 0, null, null, null, false));
         adapter.setItems(list);
     }
 
@@ -294,15 +351,15 @@ public class TvHomeActivity extends Activity {
         List<NetworkBrowser.NetItem> list = new ArrayList<>();
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "DISCOVERED ON LAN", null, null, null, 0, null, null, null, false));
         if (discoveredItems.isEmpty()) {
-            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "  No active servers found yet...", null, null, null, 0, null, null, null, false));
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "  Scanning for DLNA / SMB / FTP...", null, null, null, 0, null, null, null, false));
         } else {
             list.addAll(discoveredItems);
         }
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "SAVED & ACTIONS", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "SAVED & CONNECTIONS", null, null, null, 0, null, null, null, false));
         list.addAll(NetworkBrowser.getSavedServers(this));
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
         list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "Refresh Network", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "Refresh LAN Scan", null, null, null, 0, null, null, null, false));
         adapter.setItems(list);
     }
 
@@ -312,11 +369,12 @@ public class TvHomeActivity extends Activity {
         if (hist.isEmpty()) {
             list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "No recently played files yet.", null, null, null, 0, null, null, null, false));
         } else {
-            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "RECENTLY PLAYED", null, null, null, 0, null, null, null, false));
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "WATCH HISTORY (" + hist.size() + " • LONG-PRESS TO REMOVE)", null, null, null, 0, null, null, null, false));
             for (HistoryEntry e : hist) {
-                list.add(new NetworkBrowser.NetItem(TYPE_HISTORY_ITEM, e.title, null, null, null, 0, null, null, e.url, false));
+                String label = e.timeLabel != null ? (OsdBadgeHelper.cleanTitle(e.title) + "  •  " + e.timeLabel) : OsdBadgeHelper.cleanTitle(e.title);
+                list.add(new NetworkBrowser.NetItem(TYPE_HISTORY_ITEM, label, null, null, null, 0, null, null, e.url, false));
             }
-            list.add(new NetworkBrowser.NetItem(TYPE_CLEAR_HISTORY, "Clear Watch History", null, null, null, 0, null, null, null, false));
+            list.add(new NetworkBrowser.NetItem(TYPE_CLEAR_HISTORY, "Clear All Watch History", null, null, null, 0, null, null, null, false));
         }
         adapter.setItems(list);
     }
@@ -324,6 +382,8 @@ public class TvHomeActivity extends Activity {
     private void openFolder(NetworkBrowser.NetItem server, String pathOrId, String title, boolean push) {
         activeServer = server;
         heroResumeCard.setVisibility(View.GONE);
+        applyLayoutManager(true);
+        updateBrowserToolbar();
         if (push) {
             pathStack.push(pathOrId);
             titleStack.push(title);
@@ -338,22 +398,48 @@ public class TvHomeActivity extends Activity {
                             d.isFolder ? NetworkBrowser.TYPE_FOLDER : NetworkBrowser.TYPE_MEDIA,
                             d.title, d.id, "dlna", null, 0, "", "", d.url, false));
                 }
+                rawFolderItems = out;
                 tvHeader.setText(title + " (" + out.size() + ")");
-                adapter.setItems(out);
+                renderSortedFolder();
             });
         } else if ("ftp".equals(server.protocol)) {
             NetworkBrowser.browseFtp(server.host, server.port, server.user, server.pass, pathOrId, (items, err) -> {
                 if (err != null) Toast.makeText(this, "FTP Error: " + err, Toast.LENGTH_LONG).show();
-                tvHeader.setText(title + " (" + items.size() + ")");
-                adapter.setItems(items);
+                rawFolderItems = items != null ? items : new ArrayList<>();
+                tvHeader.setText(title + " (" + rawFolderItems.size() + ")");
+                renderSortedFolder();
             });
         } else {
             NetworkBrowser.browseSmb(server.protocol, server.host, server.port, server.user, server.pass, pathOrId, (items, err) -> {
                 if (err != null) Toast.makeText(this, "SMB Error: " + err, Toast.LENGTH_LONG).show();
-                tvHeader.setText(title + " (" + items.size() + ")");
-                adapter.setItems(items);
+                rawFolderItems = items != null ? items : new ArrayList<>();
+                tvHeader.setText(title + " (" + rawFolderItems.size() + ")");
+                renderSortedFolder();
             });
         }
+    }
+
+    private void renderSortedFolder() {
+        List<NetworkBrowser.NetItem> folders = new ArrayList<>();
+        List<NetworkBrowser.NetItem> files = new ArrayList<>();
+        for (NetworkBrowser.NetItem n : rawFolderItems) {
+            if (n.type == NetworkBrowser.TYPE_FOLDER) folders.add(n);
+            else files.add(n);
+        }
+        Collections.sort(folders, (a, b) -> {
+            String ta = a.title != null ? a.title.replace("[Folder] ", "") : "";
+            String tb = b.title != null ? b.title.replace("[Folder] ", "") : "";
+            return sortMode == SORT_NAME_DESC ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
+        });
+        Collections.sort(files, (a, b) -> {
+            String ta = a.title != null ? a.title : "";
+            String tb = b.title != null ? b.title : "";
+            return sortMode == SORT_NAME_DESC ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
+        });
+        List<NetworkBrowser.NetItem> sorted = new ArrayList<>(folders.size() + files.size());
+        sorted.addAll(folders);
+        sorted.addAll(files);
+        adapter.setItems(sorted);
     }
 
     private void showStreamUrlDialog() {
@@ -427,37 +513,93 @@ public class TvHomeActivity extends Activity {
     private static class HistoryEntry {
         final String url;
         final String title;
-        HistoryEntry(String url, String title) { this.url = url; this.title = title; }
+        final String timeLabel;
+        HistoryEntry(String url, String title, String timeLabel) {
+            this.url = url;
+            this.title = title;
+            this.timeLabel = timeLabel;
+        }
     }
 
     private void saveToHistory(String url, String title) {
         if (url == null || url.isEmpty()) return;
+        String now = new SimpleDateFormat("MMM dd, hh:mm a", Locale.getDefault()).format(new Date());
         List<HistoryEntry> list = loadHistory();
         List<HistoryEntry> updated = new ArrayList<>();
-        updated.add(new HistoryEntry(url, title != null ? title : url));
+        updated.add(new HistoryEntry(url, title != null ? title : url, now));
         for (HistoryEntry e : list) {
-            if (!url.equals(e.url) && updated.size() < 20) updated.add(e);
+            if (!url.equals(e.url) && updated.size() < 25) updated.add(e);
         }
+        writeHistory(updated);
+    }
+
+    private void writeHistory(List<HistoryEntry> updated) {
         try {
             JSONArray arr = new JSONArray();
             for (HistoryEntry e : updated) {
                 JSONObject o = new JSONObject();
                 o.put("u", e.url);
                 o.put("t", e.title);
+                o.put("d", e.timeLabel != null ? e.timeLabel : "");
                 arr.put(o);
             }
-            getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).edit().putString(KEY_HISTORY_JSON, arr.toString()).apply();
+            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putString(KEY_HISTORY_JSON, arr.toString()).apply();
         } catch (Exception ignored) {}
     }
 
     private List<HistoryEntry> loadHistory() {
         List<HistoryEntry> out = new ArrayList<>();
         try {
-            String raw = getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).getString(KEY_HISTORY_JSON, "[]");
+            String raw = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getString(KEY_HISTORY_JSON, "[]");
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                out.add(new HistoryEntry(o.optString("u"), o.optString("t")));
+                out.add(new HistoryEntry(o.optString("u"), o.optString("t"), o.optString("d", null)));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private static class PinnedFolder {
+        final String title, protocol, host, user, pass, path;
+        final int port;
+        PinnedFolder(String title, String protocol, String host, int port, String user, String pass, String path) {
+            this.title = title; this.protocol = protocol; this.host = host;
+            this.port = port; this.user = user; this.pass = pass; this.path = path;
+        }
+    }
+
+    private void pinFolder(NetworkBrowser.NetItem server, String targetPath, String title) {
+        if (server == null) return;
+        List<PinnedFolder> pins = loadPins();
+        pins.add(0, new PinnedFolder(title, server.protocol, server.host, server.port, server.user, server.pass,
+                "dlna".equals(server.protocol) ? server.path : targetPath));
+        writePins(pins);
+        Toast.makeText(this, "Pinned \"" + title + "\" to Home", Toast.LENGTH_SHORT).show();
+    }
+
+    private void writePins(List<PinnedFolder> pins) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (PinnedFolder p : pins) {
+                JSONObject o = new JSONObject();
+                o.put("t", p.title); o.put("pr", p.protocol); o.put("h", p.host);
+                o.put("po", p.port); o.put("u", p.user); o.put("pa", p.pass); o.put("pt", p.path);
+                arr.put(o);
+            }
+            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putString(KEY_PINS_JSON, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private List<PinnedFolder> loadPins() {
+        List<PinnedFolder> out = new ArrayList<>();
+        try {
+            String raw = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getString(KEY_PINS_JSON, "[]");
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                out.add(new PinnedFolder(o.optString("t"), o.optString("pr"), o.optString("h"),
+                        o.optInt("po"), o.optString("u"), o.optString("pa"), o.optString("pt")));
             }
         } catch (Exception ignored) {}
         return out;
@@ -473,6 +615,7 @@ public class TvHomeActivity extends Activity {
             activeServer = null;
             pathStack.clear();
             titleStack.clear();
+            applyLayoutManager(false);
             refreshCurrentTab();
         } else {
             AlertDialog exitDialog = new AlertDialog.Builder(this)
@@ -520,18 +663,17 @@ public class TvHomeActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(0, dp(4), 0, dp(4));
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             row.setLayoutParams(lp);
 
             ImageView iv = new ImageView(parent.getContext());
             LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(22), dp(22));
-            ivLp.setMarginEnd(dp(14));
+            ivLp.setMarginEnd(dp(12));
             iv.setLayoutParams(ivLp);
             row.addView(iv);
 
             TextView tv = new TextView(parent.getContext());
             tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tv.setMaxLines(1);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(tv);
 
@@ -553,6 +695,7 @@ public class TvHomeActivity extends Activity {
                 row.setClickable(false);
                 row.setOnClickListener(null);
                 row.setOnLongClickListener(null);
+                tv.setMaxLines(1);
                 tv.setText(item.title);
                 tv.setTextColor(Color.parseColor("#80FFFFFF"));
                 tv.setTextSize(12);
@@ -560,24 +703,58 @@ public class TvHomeActivity extends Activity {
                 return;
             }
 
+            boolean gridCard = (activeServer != null && isGridMode);
+            row.setOrientation(gridCard ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            row.setGravity(gridCard ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams ivLp = (LinearLayout.LayoutParams) iv.getLayoutParams();
+            ivLp.width = dp(gridCard ? 34 : 22);
+            ivLp.height = dp(gridCard ? 34 : 22);
+            ivLp.setMarginEnd(gridCard ? 0 : dp(12));
+            ivLp.bottomMargin = gridCard ? dp(8) : 0;
+            iv.setLayoutParams(ivLp);
+
+            LinearLayout.LayoutParams tvLp = (LinearLayout.LayoutParams) tv.getLayoutParams();
+            tvLp.width = gridCard ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
+            tvLp.weight = gridCard ? 0f : 1f;
+            tv.setLayoutParams(tvLp);
+            tv.setGravity(gridCard ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            tv.setMaxLines(gridCard ? 2 : 1);
+
             iv.setVisibility(View.VISIBLE);
             iv.setImageResource(pickIcon(item.type));
             row.setBackgroundResource(R.drawable.tv_card_bg);
-            row.setPadding(dp(16), dp(13), dp(16), dp(13));
+            row.setPadding(dp(16), dp(gridCard ? 18 : 13), dp(16), dp(gridCard ? 18 : 13));
             row.setFocusable(true);
             row.setClickable(true);
 
             String display = item.title != null ? item.title.replace("[Folder] ", "") : "";
-            if (item.type == NetworkBrowser.TYPE_MEDIA || item.type == TYPE_HISTORY_ITEM) {
+            if (item.type == NetworkBrowser.TYPE_MEDIA) {
                 display = OsdBadgeHelper.cleanTitle(display);
             }
             tv.setText(display);
             tv.setTextColor(Color.WHITE);
-            tv.setTextSize(15);
+            tv.setTextSize(gridCard ? 14 : 15);
             tv.setTypeface(Typeface.DEFAULT);
 
+            final String cleanDisplay = display;
             row.setOnClickListener(v -> {
                 switch (item.type) {
+                    case TYPE_SOURCE_LOCAL:
+                        startActivity(new Intent(TvHomeActivity.this, PlayerActivity.class));
+                        break;
+                    case TYPE_SOURCE_NETWORK:
+                        showTab(TAB_NETWORK);
+                        break;
+                    case TYPE_PINNED_FOLDER: {
+                        NetworkBrowser.NetItem srv = new NetworkBrowser.NetItem(
+                                NetworkBrowser.TYPE_SMB_SERVER, cleanDisplay, "0", item.protocol,
+                                item.host, item.port, item.user, item.pass, item.path, false);
+                        pathStack.clear();
+                        titleStack.clear();
+                        String startP = "dlna".equals(item.protocol) ? "0" : (item.path != null ? item.path : "/");
+                        openFolder(srv, startP, cleanDisplay, true);
+                        break;
+                    }
                     case NetworkBrowser.TYPE_STREAM_URL:
                         showStreamUrlDialog();
                         break;
@@ -589,11 +766,11 @@ public class TvHomeActivity extends Activity {
                         if (tvList != null) tvList.scrollToPosition(0);
                         break;
                     case TYPE_CLEAR_HISTORY:
-                        getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).edit().clear().apply();
+                        getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().remove(KEY_HISTORY_JSON).apply();
                         refreshCurrentTab();
                         break;
                     case TYPE_HISTORY_ITEM:
-                        if (item.path != null) launchPlayer(item.path, item.title, null, null, 0);
+                        if (item.path != null) launchPlayer(item.path, cleanDisplay, null, null, 0);
                         break;
                     case NetworkBrowser.TYPE_DLNA_SERVER:
                     case NetworkBrowser.TYPE_SMB_SERVER:
@@ -605,7 +782,7 @@ public class TvHomeActivity extends Activity {
                         break;
                     case NetworkBrowser.TYPE_FOLDER:
                         String nextTarget = "dlna".equals(item.protocol) ? item.id : item.path;
-                        openFolder(activeServer, nextTarget, item.title.replace("[Folder] ", ""), true);
+                        openFolder(activeServer, nextTarget, cleanDisplay, true);
                         break;
                     case NetworkBrowser.TYPE_MEDIA:
                         if (item.path != null) {
@@ -637,17 +814,49 @@ public class TvHomeActivity extends Activity {
                             .show();
                     return true;
                 });
+            } else if (item.type == NetworkBrowser.TYPE_FOLDER && activeServer != null && !"dlna".equals(activeServer.protocol)) {
+                row.setOnLongClickListener(v -> {
+                    pinFolder(activeServer, item.path, cleanDisplay);
+                    return true;
+                });
+            } else if (item.type == TYPE_PINNED_FOLDER) {
+                row.setOnLongClickListener(v -> {
+                    List<PinnedFolder> pins = loadPins();
+                    int idx = Integer.parseInt(item.id);
+                    if (idx >= 0 && idx < pins.size()) {
+                        pins.remove(idx);
+                        writePins(pins);
+                        refreshCurrentTab();
+                    }
+                    return true;
+                });
+            } else if (item.type == TYPE_HISTORY_ITEM) {
+                row.setOnLongClickListener(v -> {
+                    List<HistoryEntry> hist = loadHistory();
+                    hist.removeIf(h -> item.path != null && item.path.equals(h.url));
+                    writeHistory(hist);
+                    refreshCurrentTab();
+                    return true;
+                });
             } else {
                 row.setOnLongClickListener(null);
             }
         }
 
         private int pickIcon(int type) {
-            if (type == NetworkBrowser.TYPE_FOLDER) return R.drawable.ic_osd_folder;
-            if (type == NetworkBrowser.TYPE_MEDIA || type == TYPE_HISTORY_ITEM) return R.drawable.ic_item_media;
-            if (type == NetworkBrowser.TYPE_STREAM_URL) return R.drawable.ic_item_link;
-            if (type == NetworkBrowser.TYPE_DLNA_SERVER || type == NetworkBrowser.TYPE_SMB_SERVER
-                    || type == NetworkBrowser.TYPE_FTP_SERVER) return R.drawable.ic_nav_network;
+            if (type == NetworkBrowser.TYPE_FOLDER || type == TYPE_SOURCE_LOCAL || type == TYPE_PINNED_FOLDER) {
+                return R.drawable.ic_osd_folder;
+            }
+            if (type == NetworkBrowser.TYPE_MEDIA || type == TYPE_HISTORY_ITEM) {
+                return R.drawable.ic_item_media;
+            }
+            if (type == NetworkBrowser.TYPE_STREAM_URL) {
+                return R.drawable.ic_item_link;
+            }
+            if (type == TYPE_SOURCE_NETWORK || type == NetworkBrowser.TYPE_DLNA_SERVER
+                    || type == NetworkBrowser.TYPE_SMB_SERVER || type == NetworkBrowser.TYPE_FTP_SERVER) {
+                return R.drawable.ic_nav_network;
+            }
             return R.drawable.ic_nav_home;
         }
 
