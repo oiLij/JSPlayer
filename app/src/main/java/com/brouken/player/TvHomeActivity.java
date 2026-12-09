@@ -3,15 +3,21 @@ package com.brouken.player;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -21,74 +27,65 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.Stack;
 
 public class TvHomeActivity extends Activity {
 
+    private static final int TAB_HOME = 0;
+    private static final int TAB_HISTORY = 1;
+    private static final int TAB_NETWORK = 2;
+
+    private static final int TYPE_REFRESH_NETWORK = 9901;
+    private static final int TYPE_HISTORY_ITEM = 9902;
+    private static final int TYPE_CLEAR_HISTORY = 9903;
+
+    private static final String PREF_HISTORY = "tv_watch_history";
+    private static final String KEY_HISTORY_JSON = "items_json";
+
     private TextView tvHeader;
+    private TextView tvClock;
+    private TextView tvLanStatus;
+    private TextView btnNowPlaying;
+    private View heroResumeCard;
+    private TextView heroTitle;
+    private TextView heroSubtitle;
     private RecyclerView tvList;
+
+    private View navHome, navHistory, navLocal, navNetwork, navSettings;
+
     private BrowserAdapter adapter;
     private NetworkBrowser networkBrowser;
 
     private final List<NetworkBrowser.NetItem> discoveredItems = new ArrayList<>();
     private final Set<String> discoveredKeys = new HashSet<>();
 
-    private android.widget.Button btnNowPlaying;
-
-    private void updateNowPlayingButton() {
-        if (btnNowPlaying == null) return;
-        btnNowPlaying.setVisibility(PlayerActivity.isBackgroundAudioPlaying() ? View.VISIBLE : View.GONE);
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (btnNowPlaying == null) {
-            btnNowPlaying = new android.widget.Button(this);
-            btnNowPlaying.setText("▶ Now Playing (Open)");
-            btnNowPlaying.setTextColor(android.graphics.Color.WHITE);
-            btnNowPlaying.setBackgroundColor(android.graphics.Color.parseColor("#E61E88E5"));
-            btnNowPlaying.setPadding(24, 12, 24, 12);
-            btnNowPlaying.setFocusable(true);
-            btnNowPlaying.setVisibility(View.GONE);
-            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                    android.view.Gravity.TOP | android.view.Gravity.END);
-            lp.setMargins(0, 16, 24, 0);
-            addContentView(btnNowPlaying, lp);
-            btnNowPlaying.setOnClickListener(v -> {
-                android.net.Uri u = PlayerActivity.getBackgroundAudioUri();
-                if (PlayerActivity.isBackgroundAudioPlaying() && u != null) {
-                    android.content.Intent i = new android.content.Intent(this, PlayerActivity.class);
-                    i.setData(u);
-                    startActivity(i);
-                } else {
-                    updateNowPlayingButton();
-                }
-            });
-        }
-        updateNowPlayingButton();
-        new android.os.Handler(android.os.Looper.getMainLooper())
-                .postDelayed(this::updateNowPlayingButton, 500);
-    }
-
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
-        super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) {
-            updateNowPlayingButton();
-        }
-    }
-    
-    // Active browse state
     private NetworkBrowser.NetItem activeServer = null;
     private final Stack<String> pathStack = new Stack<>();
     private final Stack<String> titleStack = new Stack<>();
+
+    private int activeTab = TAB_HOME;
+    private int hubScanGen = 0;
+
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final Runnable clockTick = new Runnable() {
+        @Override
+        public void run() {
+            if (tvClock != null) {
+                tvClock.setText(new SimpleDateFormat("hh:mm a", Locale.getDefault()).format(new Date()));
+            }
+            clockHandler.postDelayed(this, 15000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,47 +93,129 @@ public class TvHomeActivity extends Activity {
         setContentView(R.layout.activity_tv_home);
 
         tvHeader = findViewById(R.id.tv_header);
+        tvClock = findViewById(R.id.tv_clock);
+        tvLanStatus = findViewById(R.id.tv_lan_status);
+        btnNowPlaying = findViewById(R.id.btn_now_playing);
+        heroResumeCard = findViewById(R.id.hero_resume_card);
+        heroTitle = findViewById(R.id.hero_title);
+        heroSubtitle = findViewById(R.id.hero_subtitle);
+
         tvList = findViewById(R.id.tv_list);
         tvList.setLayoutManager(new LinearLayoutManager(this));
         adapter = new BrowserAdapter();
         tvList.setAdapter(adapter);
         networkBrowser = new NetworkBrowser();
 
-        TextView navNetwork = findViewById(R.id.nav_dlna);
-        TextView navLocal = findViewById(R.id.nav_local);
-        TextView navSettings = findViewById(R.id.nav_settings);
+        navHome = findViewById(R.id.nav_home);
+        navHistory = findViewById(R.id.nav_history);
+        navLocal = findViewById(R.id.nav_local);
+        navNetwork = findViewById(R.id.nav_dlna);
+        navSettings = findViewById(R.id.nav_settings);
 
-        navNetwork.setOnClickListener(v -> loadNetworkHub());
+        btnNowPlaying.setOnClickListener(v -> {
+            Uri u = PlayerActivity.getBackgroundAudioUri();
+            if (PlayerActivity.isBackgroundAudioPlaying() && u != null) {
+                Intent i = new Intent(this, PlayerActivity.class);
+                i.setData(u);
+                startActivity(i);
+            } else {
+                updateNowPlayingButton();
+            }
+        });
+
+        navHome.setOnClickListener(v -> showTab(TAB_HOME));
+        navHistory.setOnClickListener(v -> showTab(TAB_HISTORY));
         navLocal.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)));
+        navNetwork.setOnClickListener(v -> showTab(TAB_NETWORK));
         navSettings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
 
-        navNetwork.requestFocus();
-        loadNetworkHub();
+        startLanScan();
+        showTab(TAB_HOME);
+        navHome.requestFocus();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        clockHandler.removeCallbacks(clockTick);
+        clockHandler.post(clockTick);
+        updateNowPlayingButton();
+        clockHandler.postDelayed(this::updateNowPlayingButton, 500);
+        if (activeServer == null && activeTab == TAB_HOME) {
+            refreshCurrentTab();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        clockHandler.removeCallbacks(clockTick);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) updateNowPlayingButton();
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (networkBrowser != null) {
-            networkBrowser.stopMdnsDiscovery();
-        }
+        if (networkBrowser != null) networkBrowser.stopMdnsDiscovery();
     }
 
-    private static final int TYPE_REFRESH_NETWORK = 9901;
-    private int hubScanGen = 0;
+    private void updateNowPlayingButton() {
+        if (btnNowPlaying == null) return;
+        btnNowPlaying.setVisibility(PlayerActivity.isBackgroundAudioPlaying() ? View.VISIBLE : View.GONE);
+    }
 
-    private void loadNetworkHub() {
-        final int scanGen = ++hubScanGen;
+    private void showTab(int tab) {
+        activeTab = tab;
         activeServer = null;
         pathStack.clear();
         titleStack.clear();
+        navHome.setSelected(tab == TAB_HOME);
+        navHistory.setSelected(tab == TAB_HISTORY);
+        navNetwork.setSelected(tab == TAB_NETWORK);
+        refreshCurrentTab();
+    }
+
+    private void refreshCurrentTab() {
+        if (activeServer != null) return;
+        if (activeTab == TAB_HOME) {
+            tvHeader.setText("JSPlayer TV");
+            bindHeroCard();
+            refreshHomeList();
+        } else if (activeTab == TAB_HISTORY) {
+            tvHeader.setText("Watch History");
+            heroResumeCard.setVisibility(View.GONE);
+            refreshHistoryList();
+        } else {
+            tvHeader.setText("Network");
+            heroResumeCard.setVisibility(View.GONE);
+            refreshNetworkList();
+        }
+    }
+
+    private void bindHeroCard() {
+        List<HistoryEntry> hist = loadHistory();
+        if (hist.isEmpty()) {
+            heroResumeCard.setVisibility(View.GONE);
+            return;
+        }
+        HistoryEntry latest = hist.get(0);
+        heroTitle.setText(OsdBadgeHelper.cleanTitle(latest.title));
+        heroSubtitle.setText(latest.title);
+        heroResumeCard.setVisibility(View.VISIBLE);
+        heroResumeCard.setOnClickListener(v -> launchPlayer(latest.url, latest.title, null, null, 0));
+    }
+
+    private void startLanScan() {
+        final int scanGen = ++hubScanGen;
         discoveredItems.clear();
         discoveredKeys.clear();
-        if (networkBrowser != null) {
-            networkBrowser.stopMdnsDiscovery();
-        }
-        tvHeader.setText("Network (Scanning LAN...)");
-        refreshHubList();
+        if (networkBrowser != null) networkBrowser.stopMdnsDiscovery();
+        tvLanStatus.setText("● Scanning LAN...");
 
         // 1. DLNA SSDP scan
         DlnaBrowser.discoverServers(items -> {
@@ -149,13 +228,13 @@ public class TvHomeActivity extends Activity {
                             "dlna", null, 0, "", "", d.url, false));
                 }
             }
-            if (activeServer == null) {
-                tvHeader.setText("Network");
-                refreshHubList();
+            updateLanBadge();
+            if (activeServer == null && (activeTab == TAB_HOME || activeTab == TAB_NETWORK)) {
+                refreshCurrentTab();
             }
         });
 
-        // 2. SMB & FTP mDNS scan (filtered by 800 ms live TCP check to drop stale OS cache)
+        // 2. SMB & FTP mDNS scan (filtered by 800 ms live TCP check)
         networkBrowser.startMdnsDiscovery(this, item -> {
             if (scanGen != hubScanGen || item == null || item.host == null) return;
             final String key = item.protocol + ":" + item.host + ":" + item.port;
@@ -164,7 +243,7 @@ public class TvHomeActivity extends Activity {
             new Thread(() -> {
                 boolean reachable = false;
                 try (java.net.Socket s = new java.net.Socket()) {
-                    s.connect(new java.net.InetSocketAddress(item.host, checkPort), 800);
+                    s.connect(new java.net.InetSocketAddress(iteapp/src/main/res/layout/activity_tv_home.xmlm.host, checkPort), 800);
                     reachable = true;
                 } catch (Exception ignored) {
                 }
@@ -172,8 +251,9 @@ public class TvHomeActivity extends Activity {
                     runOnUiThread(() -> {
                         if (scanGen == hubScanGen && discoveredKeys.add(key)) {
                             discoveredItems.add(item);
-                            if (activeServer == null) {
-                                refreshHubList();
+                            updateLanBadge();
+                            if (activeServer == null && (activeTab == TAB_HOME || activeTab == TAB_NETWORK)) {
+                                refreshCurrentTab();
                             }
                         }
                     });
@@ -181,27 +261,69 @@ public class TvHomeActivity extends Activity {
             }).start();
         });
     }
-    
-    private void refreshHubList() {
+
+    private void updateLanBadge() {
+        if (tvLanStatus == null) return;
+        int n = discoveredItems.size();
+        tvLanStatus.setText(n > 0 ? ("● " + n + " LAN Active") : "● LAN Ready");
+    }
+
+    private void refreshHomeList() {
         List<NetworkBrowser.NetItem> list = new ArrayList<>();
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "DISCOVERED ON LAN", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "ONLINE LAN SERVERS", null, null, null, 0, null, null, null, false));
         if (discoveredItems.isEmpty()) {
             list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "  Scanning for DLNA / SMB / FTP...", null, null, null, 0, null, null, null, false));
         } else {
             list.addAll(discoveredItems);
         }
 
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "ACTIONS & SAVED", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "[Link] Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
-        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "[+] Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
+        List<NetworkBrowser.NetItem> saved = NetworkBrowser.getSavedServers(this);
+        if (!saved.isEmpty()) {
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "SAVED SERVERS", null, null, null, 0, null, null, null, false));
+            list.addAll(saved);
+        }
+
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "QUICK ACTIONS", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "Refresh LAN Scan", null, null, null, 0, null, null, null, false));
+        adapter.setItems(list);
+    }
+
+    private void refreshNetworkList() {
+        List<NetworkBrowser.NetItem> list = new ArrayList<>();
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "DISCOVERED ON LAN", null, null, null, 0, null, null, null, false));
+        if (discoveredItems.isEmpty()) {
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "  No active servers found yet...", null, null, null, 0, null, null, null, false));
+        } else {
+            list.addAll(discoveredItems);
+        }
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "SAVED & ACTIONS", null, null, null, 0, null, null, null, false));
         list.addAll(NetworkBrowser.getSavedServers(this));
-        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "[↻] Refresh Network", null, null, null, 0, null, null, null, false));
-       
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_ADD_SERVER, "Add Connection (SMB / FTP)", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_STREAM_URL, "Stream URL (HTTP / HLS / RTSP)", null, null, null, 0, null, null, null, false));
+        list.add(new NetworkBrowser.NetItem(TYPE_REFRESH_NETWORK, "Refresh Network", null, null, null, 0, null, null, null, false));
+        adapter.setItems(list);
+    }
+
+    private void refreshHistoryList() {
+        List<NetworkBrowser.NetItem> list = new ArrayList<>();
+        List<HistoryEntry> hist = loadHistory();
+        if (hist.isEmpty()) {
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "No recently played files yet.", null, null, null, 0, null, null, null, false));
+        } else {
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "RECENTLY PLAYED", null, null, null, 0, null, null, null, false));
+            for (HistoryEntry e : hist) {
+                list.add(new NetworkBrowser.NetItem(TYPE_HISTORY_ITEM, e.title, null, null, null, 0, null, null, e.url, false));
+            }
+            list.add(new NetworkBrowser.NetItem(TYPE_CLEAR_HISTORY, "Clear Watch History", null, null, null, 0, null, null, null, false));
+        }
         adapter.setItems(list);
     }
 
     private void openFolder(NetworkBrowser.NetItem server, String pathOrId, String title, boolean push) {
         activeServer = server;
+        heroResumeCard.setVisibility(View.GONE);
         if (push) {
             pathStack.push(pathOrId);
             titleStack.push(title);
@@ -238,15 +360,12 @@ public class TvHomeActivity extends Activity {
         EditText input = new EditText(this);
         input.setHint("https://... or http://... or rtsp://...");
         input.setSingleLine(true);
-
         new AlertDialog.Builder(this)
                 .setTitle("Stream URL")
                 .setView(input)
                 .setPositiveButton("Play", (d, w) -> {
                     String url = input.getText().toString().trim();
-                    if (!url.isEmpty()) {
-                        launchPlayer(url, url, null, null, 0);
-                    }
+                    if (!url.isEmpty()) launchPlayer(url, url, null, null, 0);
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
@@ -278,22 +397,21 @@ public class TvHomeActivity extends Activity {
                     if (host.isEmpty()) return;
                     int pos = protoSpinner.getSelectedItemPosition();
                     String proto = pos == 2 ? "ftp" : (pos == 1 ? "smb1" : "smb");
-                    int defaultPort = proto.equals("ftp") ? 21 : 445;
-                    int port = defaultPort;
+                    int port = proto.equals("ftp") ? 21 : 445;
                     try {
                         String pStr = etPort.getText().toString().trim();
                         if (!pStr.isEmpty()) port = Integer.parseInt(pStr);
                     } catch (Exception ignored) {}
-
                     NetworkBrowser.saveServer(this, etName.getText().toString().trim(), proto, host, port,
                             etUser.getText().toString().trim(), etPass.getText().toString());
-                    refreshHubList();
+                    refreshCurrentTab();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
     private void launchPlayer(String url, String title, ArrayList<String> urls, ArrayList<String> titles, int index) {
+        saveToHistory(url, title);
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.setAction(Intent.ACTION_VIEW);
         intent.setData(Uri.parse(url));
@@ -306,6 +424,45 @@ public class TvHomeActivity extends Activity {
         startActivity(intent);
     }
 
+    private static class HistoryEntry {
+        final String url;
+        final String title;
+        HistoryEntry(String url, String title) { this.url = url; this.title = title; }
+    }
+
+    private void saveToHistory(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        List<HistoryEntry> list = loadHistory();
+        List<HistoryEntry> updated = new ArrayList<>();
+        updated.add(new HistoryEntry(url, title != null ? title : url));
+        for (HistoryEntry e : list) {
+            if (!url.equals(e.url) && updated.size() < 20) updated.add(e);
+        }
+        try {
+            JSONArray arr = new JSONArray();
+            for (HistoryEntry e : updated) {
+                JSONObject o = new JSONObject();
+                o.put("u", e.url);
+                o.put("t", e.title);
+                arr.put(o);
+            }
+            getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).edit().putString(KEY_HISTORY_JSON, arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    private List<HistoryEntry> loadHistory() {
+        List<HistoryEntry> out = new ArrayList<>();
+        try {
+            String raw = getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).getString(KEY_HISTORY_JSON, "[]");
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                out.add(new HistoryEntry(o.optString("u"), o.optString("t")));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
     @Override
     public void onBackPressed() {
         if (activeServer != null && pathStack.size() > 1) {
@@ -316,10 +473,9 @@ public class TvHomeActivity extends Activity {
             activeServer = null;
             pathStack.clear();
             titleStack.clear();
-            tvHeader.setText("Network");
-            refreshHubList();
+            refreshCurrentTab();
         } else {
-            android.app.AlertDialog exitDialog = new android.app.AlertDialog.Builder(this)
+            AlertDialog exitDialog = new AlertDialog.Builder(this)
                     .setTitle("Exit JSPlayer?")
                     .setPositiveButton("Exit", (d, w) -> {
                         PlayerActivity.stopBackgroundAudio();
@@ -328,20 +484,23 @@ public class TvHomeActivity extends Activity {
                     .setNegativeButton("Cancel", null)
                     .create();
             exitDialog.setOnShowListener(d -> {
-                android.widget.Button exitBtn = exitDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-                if (exitBtn != null) {
-                    exitBtn.requestFocus();
-                }
+                android.widget.Button exitBtn = exitDialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                if (exitBtn != null) exitBtn.requestFocus();
             });
             exitDialog.show();
         }
     }
 
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private class BrowserAdapter extends RecyclerView.Adapter<BrowserAdapter.VH> {
         private List<NetworkBrowser.NetItem> items = new ArrayList<>();
+
         void setItems(List<NetworkBrowser.NetItem> newItems) {
             if (activeServer != null) {
-                tvList.setDescendantFocusability(android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+                tvList.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
                 tvList.requestFocus();
             }
             this.items = newItems;
@@ -352,43 +511,72 @@ public class TvHomeActivity extends Activity {
                 }
             });
         }
+
         @NonNull
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            LinearLayout row = new LinearLayout(parent.getContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(4), 0, dp(4));
+            row.setLayoutParams(lp);
+
+            ImageView iv = new ImageView(parent.getContext());
+            LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            ivLp.setMarginEnd(dp(14));
+            iv.setLayoutParams(ivLp);
+            row.addView(iv);
+
             TextView tv = new TextView(parent.getContext());
-            tv.setLayoutParams(new RecyclerView.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            return new VH(tv);
+            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            tv.setMaxLines(1);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(tv);
+
+            return new VH(row, iv, tv);
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH holder, int position) {
             NetworkBrowser.NetItem item = items.get(position);
-            TextView tv = holder.textView;
-            tv.setText(item.title);
+            LinearLayout row = holder.row;
+            ImageView iv = holder.icon;
+            TextView tv = holder.title;
 
             if (item.type == NetworkBrowser.TYPE_HEADER) {
-                tv.setPadding(16, 22, 16, 8);
-                tv.setTextColor(Color.parseColor("#90A4AE"));
-                tv.setTextSize(13);
+                iv.setVisibility(View.GONE);
+                row.setBackground(null);
+                row.setPadding(dp(4), dp(14), dp(4), dp(4));
+                row.setFocusable(false);
+                row.setClickable(false);
+                row.setOnClickListener(null);
+                row.setOnLongClickListener(null);
+                tv.setText(item.title);
+                tv.setTextColor(Color.parseColor("#80FFFFFF"));
+                tv.setTextSize(12);
                 tv.setTypeface(Typeface.DEFAULT_BOLD);
-                tv.setBackground(null);
-                tv.setFocusable(false);
-                tv.setClickable(false);
-                tv.setOnClickListener(null);
-                tv.setOnLongClickListener(null);
                 return;
             }
 
-            tv.setPadding(20, 16, 20, 16);
-            tv.setTextColor(Color.WHITE);
-            tv.setTextSize(16);
-            tv.setTypeface(Typeface.DEFAULT);
-            tv.setBackgroundResource(R.drawable.tv_item_bg);
-            tv.setFocusable(true);
-            tv.setClickable(true);
+            iv.setVisibility(View.VISIBLE);
+            iv.setImageResource(pickIcon(item.type));
+            row.setBackgroundResource(R.drawable.tv_card_bg);
+            row.setPadding(dp(16), dp(13), dp(16), dp(13));
+            row.setFocusable(true);
+            row.setClickable(true);
 
-            tv.setOnClickListener(v -> {
+            String display = item.title != null ? item.title.replace("[Folder] ", "") : "";
+            if (item.type == NetworkBrowser.TYPE_MEDIA || item.type == TYPE_HISTORY_ITEM) {
+                display = OsdBadgeHelper.cleanTitle(display);
+            }
+            tv.setText(display);
+            tv.setTextColor(Color.WHITE);
+            tv.setTextSize(15);
+            tv.setTypeface(Typeface.DEFAULT);
+
+            row.setOnClickListener(v -> {
                 switch (item.type) {
                     case NetworkBrowser.TYPE_STREAM_URL:
                         showStreamUrlDialog();
@@ -397,8 +585,15 @@ public class TvHomeActivity extends Activity {
                         showAddServerDialog();
                         break;
                     case TYPE_REFRESH_NETWORK:
-                        loadNetworkHub();
+                        startLanScan();
                         if (tvList != null) tvList.scrollToPosition(0);
+                        break;
+                    case TYPE_CLEAR_HISTORY:
+                        getSharedPreferences(PREF_HISTORY, MODE_PRIVATE).edit().clear().apply();
+                        refreshCurrentTab();
+                        break;
+                    case TYPE_HISTORY_ITEM:
+                        if (item.path != null) launchPlayer(item.path, item.title, null, null, 0);
                         break;
                     case NetworkBrowser.TYPE_DLNA_SERVER:
                     case NetworkBrowser.TYPE_SMB_SERVER:
@@ -431,20 +626,29 @@ public class TvHomeActivity extends Activity {
             });
 
             if (item.isSaved) {
-                tv.setOnLongClickListener(v -> {
+                row.setOnLongClickListener(v -> {
                     new AlertDialog.Builder(TvHomeActivity.this)
                             .setTitle("Delete " + item.title + "?")
                             .setPositiveButton("Delete", (d, w) -> {
                                 NetworkBrowser.deleteSavedServer(TvHomeActivity.this, Integer.parseInt(item.id));
-                                refreshHubList();
+                                refreshCurrentTab();
                             })
                             .setNegativeButton("Cancel", null)
                             .show();
                     return true;
                 });
             } else {
-                tv.setOnLongClickListener(null);
+                row.setOnLongClickListener(null);
             }
+        }
+
+        private int pickIcon(int type) {
+            if (type == NetworkBrowser.TYPE_FOLDER) return R.drawable.ic_osd_folder;
+            if (type == NetworkBrowser.TYPE_MEDIA || type == TYPE_HISTORY_ITEM) return R.drawable.ic_item_media;
+            if (type == NetworkBrowser.TYPE_STREAM_URL) return R.drawable.ic_item_link;
+            if (type == NetworkBrowser.TYPE_DLNA_SERVER || type == NetworkBrowser.TYPE_SMB_SERVER
+                    || type == NetworkBrowser.TYPE_FTP_SERVER) return R.drawable.ic_nav_network;
+            return R.drawable.ic_nav_home;
         }
 
         @Override
@@ -453,10 +657,14 @@ public class TvHomeActivity extends Activity {
         }
 
         class VH extends RecyclerView.ViewHolder {
-            final TextView textView;
-            VH(TextView tv) {
-                super(tv);
-                this.textView = tv;
+            final LinearLayout row;
+            final ImageView icon;
+            final TextView title;
+            VH(LinearLayout row, ImageView icon, TextView title) {
+                super(row);
+                this.row = row;
+                this.icon = icon;
+                this.title = title;
             }
         }
     }
