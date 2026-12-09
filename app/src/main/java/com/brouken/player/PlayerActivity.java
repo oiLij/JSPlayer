@@ -993,20 +993,31 @@ public class PlayerActivity extends Activity {
         osdBadgeContainer = playerView.findViewById(R.id.osd_badge_container);
         osdClockView = playerView.findViewById(R.id.osd_clock);
         osdEndsAtView = playerView.findViewById(R.id.osd_ends_at);
-tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
-        tileSubtitle = OsdBadgeHelper.createLabeledTile(this, exoSubtitle, R.drawable.ic_osd_cc, "CC");
-        tileSync = OsdBadgeHelper.createLabeledTile(this, buttonSync, R.drawable.ic_osd_sync, "Sync");
 
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonOpen, R.drawable.ic_osd_folder, "Files"));
+        View tileAudio = OsdBadgeHelper.createLabeledTile(this, null, R.drawable.ic_osd_audio, "Audio");
+        tileAudio.setOnClickListener(v -> showAudioDrawer());
+
+        tileSubtitle = OsdBadgeHelper.createLabeledTile(this, null, R.drawable.ic_osd_cc, "CC");
+        tileSubtitle.setOnClickListener(v -> showSubtitleDrawer());
+        
+        tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.drawable.ic_osd_pt, passthroughEnabled ? "PT" : "PCM");
+
+        View tileSpeed = OsdBadgeHelper.createLabeledTile(this, null, R.drawable.ic_osd_speed, "Speed");
+        tileSpeed.setOnClickListener(v -> TvPlayerDrawer.showSpeedDrawer(this, player, this::refreshOsdBadges));
+
+        View tileAspect = OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect");
+
+        View tileSettings = OsdBadgeHelper.createLabeledTile(this, null, R.drawable.ic_osd_settings, "Settings");
+        tileSettings.setOnClickListener(v -> showPlayerSettingsDrawer());
+
+        controls.addView(tileAudio);
         controls.addView(tileSubtitle);
         controls.addView(tilePassthrough);
-        controls.addView(tileSync);
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonAspectRatio, R.drawable.ic_osd_aspect, "Aspect"));
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, buttonSubExtra, R.drawable.ic_osd_more, "More"));
-        controls.addView(OsdBadgeHelper.createLabeledTile(this, exoSettings, R.drawable.ic_osd_settings, "Settings"));
+        controls.addView(tileSpeed);
+        controls.addView(tileAspect);
+        controls.addView(tileSettings);
 
         exoBasicControls.addView(horizontalScrollView);
-
         // 1.1x D-pad focus scale on Prev / Play-Pause / Next
         OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_prev));
         OsdBadgeHelper.attachFocusScale(playerView.findViewById(R.id.btn_bl_play_pause));
@@ -1693,6 +1704,51 @@ tilePassthrough = OsdBadgeHelper.createLabeledTile(this, buttonPassthrough, R.dr
             }
         }
     }
+
+    private void showAudioDrawer() {
+        java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
+        footer.add(TvPlayerDrawer.RowItem.divider("AUDIO OPTIONS"));
+        footer.add(new TvPlayerDrawer.RowItem("Audio Sync", "Adjust audio delay (ms)", false, () -> {
+            if (buttonSync != null) buttonSync.performClick();
+        }));
+        footer.add(new TvPlayerDrawer.RowItem("Load External Audio", "Pick local or LAN audio file", false, () -> {
+            // Swap with your direct external-audio picker method if separate
+            if (buttonSubExtra != null) buttonSubExtra.performClick();
+        }));
+        TvPlayerDrawer.showTrackDrawer(this, player, C.TRACK_TYPE_AUDIO, "Audio Track", footer, this::refreshOsdBadges);
+    }
+
+    private void showSubtitleDrawer() {
+        java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
+        footer.add(TvPlayerDrawer.RowItem.divider("SUBTITLE OPTIONS"));
+        footer.add(new TvPlayerDrawer.RowItem("Subtitle Sync", "Adjust subtitle delay (ms)", false, () -> {
+            if (buttonSync != null) buttonSync.performClick();
+        }));
+        footer.add(new TvPlayerDrawer.RowItem("Load External Subtitle", "Pick .srt / .ass / .vtt file", false, () -> {
+            // Swap with your direct external-subtitle picker method if separate
+            if (buttonSubExtra != null) buttonSubExtra.performClick();
+        }));
+        TvPlayerDrawer.showTrackDrawer(this, player, C.TRACK_TYPE_TEXT, "Subtitles", footer, this::refreshOsdBadges);
+    }
+    
+    private void showPlayerSettingsDrawer() {
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
+        rows.add(TvPlayerDrawer.RowItem.divider("PLAYBACK & MORE"));
+        rows.add(new TvPlayerDrawer.RowItem("Audio & Subtitle Sync", "Adjust delay in milliseconds", false, () -> {
+            if (buttonSync != null) buttonSync.performClick();
+        }));
+        rows.add(new TvPlayerDrawer.RowItem("Subtitle & More Options", "External subs, styling, sound modes", false, () -> {
+            if (buttonSubExtra != null) buttonSubExtra.performClick();
+        }));
+        rows.add(new TvPlayerDrawer.RowItem("Chapters & ExoPlayer Menu", "Chapter list and track details", false, () -> {
+            if (exoSettings != null) exoSettings.performClick();
+        }));
+        rows.add(TvPlayerDrawer.RowItem.divider("APP PREFERENCES"));
+        rows.add(new TvPlayerDrawer.RowItem("Main Settings", "Open full JSPlayer settings", false, () ->
+                startActivity(new Intent(this, SettingsActivity.class))));
+        TvPlayerDrawer.show(this, "Player Settings", rows);
+    }
+    
     private void saveCurrentAudioTrack() {
     if (player == null) return;
     androidx.media3.common.Tracks tracks = player.getCurrentTracks();
