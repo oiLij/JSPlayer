@@ -167,6 +167,42 @@
                 android:textColor="#FFFFFF"
                 android:textSize="22sp" />
 
+            <!-- Folder View & Sort Pills (Visible when browsing a folder) -->
+            <TextView
+                android:id="@+id/btn_view_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:background="@drawable/tv_card_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="6dp"
+                android:text="View: List"
+                android:textColor="#00E5FF"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/btn_sort_mode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/tv_card_bg"
+                android:clickable="true"
+                android:focusable="true"
+                android:paddingStart="12dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="6dp"
+                android:text="Sort: Name A-Z"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/btn_now_playing"
                 android:layout_width="wrap_content"
@@ -209,7 +245,7 @@
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <!-- Hero Continue Watching Card (Visible on Home tab when history exists) -->
+        <!-- Hero Continue Watching Card (Home Tab Only) -->
         <LinearLayout
             android:id="@+id/hero_resume_card"
             android:layout_width="match_parent"
@@ -275,7 +311,7 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Main Glass List (Home Launchpad / History / Network / Folder Browser) -->
+        <!-- Main Glass List / Grid -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/tv_list"
             android:layout_width="match_parent"
