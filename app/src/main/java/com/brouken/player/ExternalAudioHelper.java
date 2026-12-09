@@ -398,148 +398,84 @@ public class ExternalAudioHelper {
     }
 
     public static void showSubtitleSourceDialog(Activity activity, boolean hasExternalSub, AudioSelectedCallback callback) {
-         List<String> opts = new ArrayList<>();
-         opts.add("Load Subtitle from Local / USB Storage");
-         opts.add("Browse DLNA / SMB / FTP Network");
-         if (hasExternalSub) {
-             opts.add("Remove External Subtitle");
-         }
-    
-         final boolean[] pickedOrSubDialog = {false};
-         AlertDialog dialog = new AlertDialog.Builder(activity)
-                 .setTitle("External Subtitle Track")
-                 .setItems(opts.toArray(new String[0]), (d, which) -> {
-                     pickedOrSubDialog[0] = true;
-                     if (which == 0) {
-                         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                         intent.addCategory(Intent.CATEGORY_OPENABLE);
-                         intent.setType("*/*");
-                         activity.startActivityForResult(intent, REQUEST_PICK_SUBTITLE);
-                     } else if (which == 1) {
-                         showNetworkServersDialog(activity, callback);
-                     } else if (which == 2 && hasExternalSub) {
-                         callback.onAudioCleared();
-                     }
-                 })
-                 .setNegativeButton("Cancel", (d, w) -> callback.onDialogClosedWithoutSelection())
-                 .create();
-         dialog.setOnCancelListener(d -> {
-             if (!pickedOrSubDialog[0]) {
-                 callback.onDialogClosedWithoutSelection();
-             }
-         });
-         dialog.show();
-     }
-    
-    public static void showSourceDialog(Activity activity, boolean hasExternalAudio, AudioSelectedCallback callback) {
-        List<String> opts = new ArrayList<>();
-        opts.add("Load Audio from Local / USB Storage");
-        opts.add("Browse DLNA / SMB / FTP Network");
-        if (hasExternalAudio) {
-            opts.add("Remove External Audio Track");
+        final boolean[] acted = {false};
+        List<TvPlayerDrawer.RowItem> rows = new ArrayList<>();
+        rows.add(new TvPlayerDrawer.RowItem("Local / USB Storage", "Pick .srt / .ass / .vtt file", false, () -> {
+            acted[0] = true;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            activity.startActivityForResult(intent, REQUEST_PICK_SUBTITLE);
+        }));
+        rows.add(new TvPlayerDrawer.RowItem("Browse DLNA / SMB / FTP", "Pick subtitle from LAN server", false, () -> {
+            acted[0] = true;
+            showNetworkServersDialog(activity, callback);
+        }));
+        if (hasExternalSub) {
+            rows.add(new TvPlayerDrawer.RowItem("Remove External Subtitle", "Detach current external track", true, () -> {
+                acted[0] = true;
+                callback.onAudioCleared();
+            }));
         }
+        TvPlayerDrawer.show(activity, "External Subtitle", rows);
+    }
 
-        final boolean[] pickedOrSubDialog = {false};
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("External Audio Track")
-                .setItems(opts.toArray(new String[0]), (d, which) -> {
-                    pickedOrSubDialog[0] = true;
-                    if (which == 0) {
-                        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        intent.setType("*/*");
-                        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "application/octet-stream"});
-                        activity.startActivityForResult(intent, REQUEST_PICK_AUDIO);
-                    } else if (which == 1) {
-                        showNetworkServersDialog(activity, callback);
-                    } else if (which == 2 && hasExternalAudio) {
-                        callback.onAudioCleared();
-                    }
-                })
-                .setNegativeButton("Cancel", (d, w) -> callback.onDialogClosedWithoutSelection())
-                .create();
-        dialog.setOnCancelListener(d -> {
-            if (!pickedOrSubDialog[0]) {
-                callback.onDialogClosedWithoutSelection();
-            }
-        });
-        dialog.show();
+    public static void showSourceDialog(Activity activity, boolean hasExternalAudio, AudioSelectedCallback callback) {
+        List<TvPlayerDrawer.RowItem> rows = new ArrayList<>();
+        rows.add(new TvPlayerDrawer.RowItem("Local / USB Storage", "Pick audio or video track", false, () -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "video/*", "application/octet-stream"});
+            activity.startActivityForResult(intent, REQUEST_PICK_AUDIO);
+        }));
+        rows.add(new TvPlayerDrawer.RowItem("Browse DLNA / SMB / FTP", "Pick audio from LAN server", false, () ->
+                showNetworkServersDialog(activity, callback)));
+        if (hasExternalAudio) {
+            rows.add(new TvPlayerDrawer.RowItem("Remove External Audio", "Detach current external track", true,
+                    callback::onAudioCleared));
+        }
+        TvPlayerDrawer.show(activity, "External Audio", rows);
     }
 
     private static void showNetworkServersDialog(Activity activity, AudioSelectedCallback callback) {
         List<NetworkBrowser.NetItem> servers = new ArrayList<>(NetworkBrowser.getSavedServers(activity));
-        List<String> labels = new ArrayList<>();
-        for (NetworkBrowser.NetItem s : servers) {
-            labels.add(s.title);
-        }
-        if (labels.isEmpty()) {
-            labels.add("Scanning DLNA & LAN servers...");
-        }
-
-        final boolean[] chosenNav = {false};
         NetworkBrowser mdnsBrowser = new NetworkBrowser();
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("Select Network Source")
-                .setItems(labels.toArray(new String[0]), null)
-                .setNegativeButton("Cancel", (d, w) -> {
-                    mdnsBrowser.stopMdnsDiscovery();
-                    callback.onDialogClosedWithoutSelection();
-                })
-                .create();
 
-        dialog.setOnCancelListener(d -> {
-            mdnsBrowser.stopMdnsDiscovery();
-            if (!chosenNav[0]) {
-                callback.onDialogClosedWithoutSelection();
-            }
-        });
-        dialog.setOnDismissListener(d -> mdnsBrowser.stopMdnsDiscovery());
-
-        Runnable refreshList = () -> {
-            if (!dialog.isShowing()) return;
-            android.widget.ListView lv = dialog.getListView();
-            if (lv == null) return;
-            List<String> updated = new ArrayList<>();
-            for (NetworkBrowser.NetItem s : servers) {
-                updated.add(s.title);
-            }
-            if (updated.isEmpty()) {
-                updated.add("Scanning DLNA & LAN servers...");
-            }
-            lv.setAdapter(new android.widget.ArrayAdapter<>(activity, android.R.layout.select_dialog_item, updated));
-            lv.setOnItemClickListener((parent, view, pos, id) -> {
-                if (pos >= 0 && pos < servers.size()) {
-                    chosenNav[0] = true;
-                    dialog.dismiss();
-                    NetworkBrowser.NetItem chosen = servers.get(pos);
-                    if ("dlna".equals(chosen.protocol)) {
-                        browseDlnaFolder(activity, chosen.path, "0", chosen.title, new ArrayList<>(), callback);
-                    } else {
-                        browseSmbOrFtpFolder(activity, chosen, "/", new ArrayList<>(), callback);
-                    }
+        Runnable showDrawer = () -> {
+            List<TvPlayerDrawer.RowItem> rows = new ArrayList<>();
+            if (servers.isEmpty()) {
+                rows.add(new TvPlayerDrawer.RowItem("Scanning LAN...", "Looking for DLNA, SMB & FTP servers", false, null));
+            } else {
+                for (NetworkBrowser.NetItem s : servers) {
+                    rows.add(new TvPlayerDrawer.RowItem(s.title, s.protocol != null ? s.protocol.toUpperCase(Locale.US) : "", false, () -> {
+                        mdnsBrowser.stopMdnsDiscovery();
+                        if ("dlna".equals(s.protocol)) {
+                            browseDlnaFolder(activity, s.path, "0", s.title, new ArrayList<>(), callback);
+                        } else {
+                            browseSmbOrFtpFolder(activity, s, "/", new ArrayList<>(), callback);
+                        }
+                    }));
                 }
-            });
+            }
+            TvPlayerDrawer.show(activity, "Select Network Source", rows);
         };
 
-        dialog.show();
-        refreshList.run();
-
         DlnaBrowser.discoverServers(dlnaServers -> {
+            boolean added = false;
             for (DlnaBrowser.DlnaItem d : dlnaServers) {
                 boolean exists = false;
                 for (NetworkBrowser.NetItem existing : servers) {
-                    if (d.url != null && d.url.equals(existing.path)) {
-                        exists = true;
-                        break;
-                    }
+                    if (d.url != null && d.url.equals(existing.path)) { exists = true; break; }
                 }
                 if (!exists) {
                     servers.add(new NetworkBrowser.NetItem(
                             NetworkBrowser.TYPE_DLNA_SERVER, "[DLNA] " + d.title, d.id,
                             "dlna", null, 0, "", "", d.url, false));
+                    added = true;
                 }
             }
-            refreshList.run();
+            if (added) showDrawer.run();
         });
 
         mdnsBrowser.startMdnsDiscovery(activity, item -> {
@@ -552,98 +488,74 @@ public class ExternalAudioHelper {
             }
             if (!exists) {
                 servers.add(item);
-                refreshList.run();
+                showDrawer.run();
             }
         });
+
+        showDrawer.run();
     }
 
     private static void browseDlnaFolder(
-            Activity activity,
-            String controlUrl,
-            String objectId,
-            String title,
-            List<String> history,
-            AudioSelectedCallback callback) {
+            Activity activity, String controlUrl, String objectId, String title,
+            List<String> history, AudioSelectedCallback callback) {
         DlnaBrowser.browse(controlUrl, objectId, items -> {
-            List<String> names = new ArrayList<>();
-            boolean hasParent = !history.isEmpty();
-            if (hasParent) names.add(".. (Back)");
-            for (DlnaBrowser.DlnaItem item : items) {
-                names.add(item.isFolder ? "[Folder] " + item.title : item.title);
+            List<TvPlayerDrawer.RowItem> rows = new ArrayList<>();
+            if (!history.isEmpty()) {
+                rows.add(new TvPlayerDrawer.RowItem(".. (Back)", "Parent folder", false, () -> {
+                    String prevId = history.remove(history.size() - 1);
+                    browseDlnaFolder(activity, controlUrl, prevId, title, history, callback);
+                }));
             }
-            final boolean[] navigated = {false};
-            AlertDialog dlg = new AlertDialog.Builder(activity)
-                    .setTitle(title)
-                    .setItems(names.toArray(new String[0]), (d, which) -> {
-                        navigated[0] = true;
-                        if (hasParent && which == 0) {
-                            String prevId = history.remove(history.size() - 1);
-                            browseDlnaFolder(activity, controlUrl, prevId, title, history, callback);
-                            return;
-                        }
-                        int idx = hasParent ? which - 1 : which;
-                        if (idx < 0 || idx >= items.size()) return;
-                        DlnaBrowser.DlnaItem picked = items.get(idx);
-                        if (picked.isFolder) {
-                            history.add(objectId);
-                            browseDlnaFolder(activity, controlUrl, picked.id, picked.title, history, callback);
-                        } else if (picked.url != null) {
-                            callback.onAudioSelected(Uri.parse(picked.url));
-                        }
-                    })
-                    .setNegativeButton("Close", (d, w) -> callback.onDialogClosedWithoutSelection())
-                    .create();
-            dlg.setOnCancelListener(d -> {
-                if (!navigated[0]) callback.onDialogClosedWithoutSelection();
-            });
-            dlg.show();
+            for (DlnaBrowser.DlnaItem item : items) {
+                rows.add(new TvPlayerDrawer.RowItem(
+                        item.isFolder ? "[Folder] " + item.title : item.title,
+                        item.isFolder ? "Folder" : "Select file",
+                        false,
+                        () -> {
+                            if (item.isFolder) {
+                                history.add(objectId);
+                                browseDlnaFolder(activity, controlUrl, item.id, item.title, history, callback);
+                            } else if (item.url != null) {
+                                callback.onAudioSelected(Uri.parse(item.url));
+                            }
+                        }));
+            }
+            TvPlayerDrawer.show(activity, title, rows);
         });
     }
 
     private static void browseSmbOrFtpFolder(
-            Activity activity,
-            NetworkBrowser.NetItem server,
-            String dirPath,
-            List<String> history,
-            AudioSelectedCallback callback) {
+            Activity activity, NetworkBrowser.NetItem server, String dirPath,
+            List<String> history, AudioSelectedCallback callback) {
         NetworkBrowser.ListCallback listCb = (items, error) -> {
             if (error != null) {
                 Toast.makeText(activity, "Network error: " + error, Toast.LENGTH_LONG).show();
                 callback.onDialogClosedWithoutSelection();
                 return;
             }
-            List<String> names = new ArrayList<>();
-            boolean hasParent = !history.isEmpty();
-            if (hasParent) names.add(".. (Back)");
-            for (NetworkBrowser.NetItem item : items) {
-                names.add(item.title);
+            List<TvPlayerDrawer.RowItem> rows = new ArrayList<>();
+            if (!history.isEmpty()) {
+                rows.add(new TvPlayerDrawer.RowItem(".. (Back)", "Parent folder", false, () -> {
+                    String prevPath = history.remove(history.size() - 1);
+                    browseSmbOrFtpFolder(activity, server, prevPath, history, callback);
+                }));
             }
-            final boolean[] navigated = {false};
-            AlertDialog dlg = new AlertDialog.Builder(activity)
-                    .setTitle(server.title + " : " + dirPath)
-                    .setItems(names.toArray(new String[0]), (d, which) -> {
-                        navigated[0] = true;
-                        if (hasParent && which == 0) {
-                            String prevPath = history.remove(history.size() - 1);
-                            browseSmbOrFtpFolder(activity, server, prevPath, history, callback);
-                            return;
-                        }
-                        int idx = hasParent ? which - 1 : which;
-                        if (idx < 0 || idx >= items.size()) return;
-                        NetworkBrowser.NetItem picked = items.get(idx);
-                        if (picked.type == NetworkBrowser.TYPE_FOLDER) {
-                            history.add(dirPath);
-                            browseSmbOrFtpFolder(activity, server, picked.path, history, callback);
-                        } else if (picked.path != null) {
-                            callback.onAudioSelected(Uri.parse(picked.path));
-                        }
-                    })
-                    .setNegativeButton("Close", (d, w) -> callback.onDialogClosedWithoutSelection())
-                    .create();
-            dlg.setOnCancelListener(d -> {
-                if (!navigated[0]) callback.onDialogClosedWithoutSelection();
-            });
-            dlg.show();
+            for (NetworkBrowser.NetItem item : items) {
+                boolean isFolder = item.type == NetworkBrowser.TYPE_FOLDER;
+                rows.add(new TvPlayerDrawer.RowItem(
+                        item.title.replace("[Folder] ", ""),
+                        isFolder ? "Folder" : "Select file",
+                        false,
+                        () -> {
+                            if (isFolder) {
+                                history.add(dirPath);
+                                browseSmbOrFtpFolder(activity, server, item.path, history, callback);
+                            } else if (item.path != null) {
+                                callback.onAudioSelected(Uri.parse(item.path));
+                            }
+                        }));
+            }
+            TvPlayerDrawer.show(activity, server.title, rows);
         };
 
         if ("ftp".equals(server.protocol)) {
