@@ -243,7 +243,7 @@ public class TvHomeActivity extends Activity {
             new Thread(() -> {
                 boolean reachable = false;
                 try (java.net.Socket s = new java.net.Socket()) {
-                    s.connect(new java.net.InetSocketAddress(iteapp/src/main/res/layout/activity_tv_home.xmlm.host, checkPort), 800);
+                    s.connect(new java.net.InetSocketAddress(item.host, checkPort), 800);
                     reachable = true;
                 } catch (Exception ignored) {
                 }
