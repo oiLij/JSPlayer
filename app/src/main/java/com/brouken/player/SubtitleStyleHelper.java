@@ -407,11 +407,11 @@ public class SubtitleStyleHelper {
 
         refresh.run();
 
-        AlertDialog dialog = new AlertDialog.Builder(activity)
-                .setTitle("Subtitle Appearance & Position")
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .create();
+        android.app.Dialog dialog = TvPlayerDrawer.showCustomView(
+                activity, "Subtitle Style & Position", root, "Reset All Styles", () -> {
+                    p.edit().clear().apply();
+                    refresh.run();
+                }, null);
 
         pickFontBtn.setOnClickListener(v -> {
             dialog.dismiss();
