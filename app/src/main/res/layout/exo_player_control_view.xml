@@ -157,6 +157,8 @@
           android:focusable="true"
           android:padding="8dp"
           android:scaleType="centerInside"
+          android:nextFocusRight="@id/btn_bl_play_pause"
+          android:nextFocusUp="@id/exo_progress"
           android:src="@drawable/ic_osd_prev" />
 
       <ImageButton
@@ -168,6 +170,9 @@
           android:background="@drawable/osd_play_focus_bg"
           android:focusable="true"
           android:focusedByDefault="true"
+          android:nextFocusLeft="@id/btn_bl_prev"
+          android:nextFocusRight="@id/btn_bl_next"
+          android:nextFocusUp="@id/exo_progress"
           android:padding="10dp"
           android:scaleType="centerInside"
           android:src="@drawable/ic_osd_pause" />
@@ -178,6 +183,8 @@
           android:layout_height="44dp"
           android:background="@drawable/osd_btn_focus_bg"
           android:focusable="true"
+          android:nextFocusLeft="@id/btn_bl_play_pause"
+          android:nextFocusUp="@id/exo_progress"
           android:padding="8dp"
           android:scaleType="centerInside"
           android:src="@drawable/ic_osd_next" />
