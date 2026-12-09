@@ -177,6 +177,74 @@ public class TvPlayerDrawer {
         dialog.show();
     }
 
+    public static Dialog showCustomView(Context ctx, String headerTitle, View customContent,
+                                        String resetLabel, Runnable onReset, Runnable onDismiss) {
+        Dialog dialog = new Dialog(ctx);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.tv_drawer_bg);
+        root.setPadding(dp(ctx, 18), dp(ctx, 18), dp(ctx, 18), dp(ctx, 18));
+
+        TextView header = new TextView(ctx);
+        header.setText(headerTitle);
+        header.setTextColor(Color.WHITE);
+        header.setTextSize(18);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setPadding(dp(ctx, 4), 0, dp(ctx, 4), dp(ctx, 12));
+        root.addView(header);
+
+        View topLine = new View(ctx);
+        topLine.setBackgroundColor(Color.parseColor("#26FFFFFF"));
+        LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1));
+        lineLp.bottomMargin = dp(ctx, 10);
+        topLine.setLayoutParams(lineLp);
+        root.addView(topLine);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(customContent);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        if (resetLabel != null && onReset != null) {
+            TextView btnReset = new TextView(ctx);
+            btnReset.setText(resetLabel);
+            btnReset.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+            btnReset.setTextSize(14);
+            btnReset.setTypeface(Typeface.DEFAULT_BOLD);
+            btnReset.setGravity(Gravity.CENTER);
+            btnReset.setBackgroundResource(R.drawable.tv_card_bg);
+            btnReset.setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11));
+            btnReset.setFocusable(true);
+            btnReset.setClickable(true);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = dp(ctx, 10);
+            btnReset.setLayoutParams(rLp);
+            btnReset.setOnClickListener(v -> onReset.run());
+            root.addView(btnReset);
+        }
+
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            lp.width = dp(ctx, 360);
+            lp.height = (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.90f);
+            lp.x = dp(ctx, 16);
+            w.setAttributes(lp);
+        }
+        if (onDismiss != null) {
+            dialog.setOnDismissListener(d -> onDismiss.run());
+        }
+        dialog.show();
+        return dialog;
+    }
+
     public static void showTrackDrawer(Context ctx, ExoPlayer player, int trackType,
                                        String headerTitle, List<RowItem> footerRows, Runnable onChanged) {
         if (player == null) return;
