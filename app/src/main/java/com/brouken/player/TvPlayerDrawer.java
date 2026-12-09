@@ -179,7 +179,8 @@ public class TvPlayerDrawer {
         dialog.show();
     }
 
-    public static void showTrackDrawer(Context ctx, ExoPlayer player, int trackType, String headerTitle, Runnable onChanged) {
+    public static void showTrackDrawer(Context ctx, ExoPlayer player, int trackType,
+                                       String headerTitle, List<RowItem> footerRows, Runnable onChanged) {
         if (player == null) return;
         List<RowItem> rows = new ArrayList<>();
         boolean isDisabled = player.getTrackSelectionParameters().disabledTrackTypes.contains(trackType);
@@ -218,6 +219,11 @@ public class TvPlayerDrawer {
         if (rows.isEmpty()) {
             rows.add(new RowItem("No tracks available", null, false, null));
         }
+
+        if (footerRows != null && !footerRows.isEmpty()) {
+            rows.addAll(footerRows);
+        }
+
         show(ctx, headerTitle, rows);
     }
 
