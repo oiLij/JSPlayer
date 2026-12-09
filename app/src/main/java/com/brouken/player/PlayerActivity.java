@@ -4464,26 +4464,16 @@ private void restoreSavedAudioTrack() {
 
         updateUi.run();
 
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Playback Speed")
-                .setView(root)
-                .setPositiveButton("Close", null)
-                .create();
-
-        dialog.setOnShowListener(d -> {
-            boolean focused = false;
-            for (int i = 0; i < presets.length; i++) {
-                if (Math.abs(currentSpeed[0] - presets[i]) < 0.005f) {
-                    presetViews[i].requestFocus();
-                    focused = true;
-                    break;
-                }
+        android.app.Dialog dialog = TvPlayerDrawer.showCustomView(this, "Playback Speed", root, null, null, null);
+        boolean focused = false;
+        for (int i = 0; i < presets.length; i++) {
+            if (Math.abs(currentSpeed[0] - presets[i]) < 0.005f) {
+                presetViews[i].requestFocus();
+                focused = true;
+                break;
             }
-            if (!focused) {
-                centerBox.requestFocus();
-            }
-        });
-        dialog.show();
+        }
+        if (!focused) centerBox.requestFocus();
     }
 
     private void showManualSpeedInputDialog(final float[] currentSpeed, final Runnable onUpdated) {
@@ -5078,23 +5068,15 @@ private void restoreSavedAudioTrack() {
 
         updateUi.run();
 
-        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Sound Modes")
-                .setView(root)
-                .setPositiveButton("Close", null)
-                .setNeutralButton("Reset All", (d1, w) -> {
-                    soundLevelMode = SOUND_LEVEL_OFF;
-                    soundDialogueBoostDb = 0;
-                    soundVolumeBoostDb = 0;
-                    saveAndApplySoundSettings();
-                })
-                .create();
-
-        dialog.setOnShowListener(dlg -> {
-            int focusIdx = Math.max(0, Math.min(levelBtns.length - 1, soundLevelMode));
-            levelBtns[focusIdx].requestFocus();
-        });
-        dialog.show();
+        TvPlayerDrawer.showCustomView(this, "Sound Modes", root, "Reset All", () -> {
+            soundLevelMode = SOUND_LEVEL_OFF;
+            soundDialogueBoostDb = 0;
+            soundVolumeBoostDb = 0;
+            saveAndApplySoundSettings();
+            updateUi.run();
+        }, null);
+        int focusIdx = Math.max(0, Math.min(levelBtns.length - 1, soundLevelMode));
+        levelBtns[focusIdx].requestFocus();
     }
 
     private android.widget.TextView makeSoundChip(String label, float density) {
