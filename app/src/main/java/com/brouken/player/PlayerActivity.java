@@ -401,6 +401,8 @@ public class PlayerActivity extends Activity {
     private TextView osdClockView;
     private TextView osdEndsAtView;
     private View tilePassthrough;
+    private View buttonSync;
+    private View buttonSubExtra;
     private View tileSubtitle;
     private View tileSync;
     private TextView osdSeekPill;
@@ -1726,7 +1728,7 @@ public class PlayerActivity extends Activity {
             // Swap with your direct external-audio picker method if separate
             if (buttonSubExtra != null) buttonSubExtra.performClick();
         }));
-        TvPlayerDrawer.showTrackDrawer(this, player, C.TRACK_TYPE_AUDIO, "Audio Track", footer, this::refreshOsdBadges);
+        TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_AUDIO, "Audio Track", footer, this::refreshOsdBadges);
     }
 
     private void showSubtitleDrawer() {
@@ -1739,7 +1741,7 @@ public class PlayerActivity extends Activity {
             // Swap with your direct external-subtitle picker method if separate
             if (buttonSubExtra != null) buttonSubExtra.performClick();
         }));
-        TvPlayerDrawer.showTrackDrawer(this, player, C.TRACK_TYPE_TEXT, "Subtitles", footer, this::refreshOsdBadges);
+        TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_TEXT, "Subtitles", footer, this::refreshOsdBadges);
     }
     
     private void showPlayerSettingsDrawer() {
