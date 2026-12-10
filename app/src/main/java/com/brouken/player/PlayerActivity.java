@@ -1028,7 +1028,7 @@ public class PlayerActivity extends Activity {
 
         android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
         spinner.setIndeterminate(true);
-        spinner.getIndeterminateDrawable().setColorFilter(
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(OsdBadgeHelper.COLOR_CYAN));
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams((int) (26 * dBuf), (int) (26 * dBuf));
         spLp.marginEnd = (int) (12 * dBuf);
         spinner.setLayoutParams(spLp);
