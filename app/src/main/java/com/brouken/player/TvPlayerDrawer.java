@@ -170,7 +170,7 @@ public class TvPlayerDrawer {
             w.setAttributes(lp);
         }
 
-        final View targetFocplayeractus = selectedFocus != null ? selectedFocus : firstFocus;
+        final View targetFocus = selectedFocus != null ? selectedFocus : firstFocus;
         dialog.setOnShowListener(d -> {
             if (targetFocus != null) targetFocus.requestFocus();
         });
