@@ -3974,9 +3974,9 @@ private void restoreSavedAudioTrack() {
         TextView btnAllTracks = makeSoundChip("All Audio Tracks", d);
 
         Runnable refreshScope = () -> {
-            btnThisTrack.setTextColor(!audioSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnThisTrack.setTextColor(!audioSyncAllTracks ? android.graphics.Color.parseColor("#00E5FF") : Color.WHITE);
             btnThisTrack.setTypeface(!audioSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            btnAllTracks.setTextColor(audioSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnAllTracks.setTextColor(audioSyncAllTracks ? android.graphics.Color.parseColor("#00E5FF") : Color.WHITE);
             btnAllTracks.setTypeface(audioSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         };
         btnThisTrack.setOnClickListener(v -> {
@@ -4057,9 +4057,9 @@ private void restoreSavedAudioTrack() {
         TextView btnAllTracks = makeSoundChip("All Subtitle Tracks", d);
 
         Runnable refreshScope = () -> {
-            btnThisTrack.setTextColor(!subSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnThisTrack.setTextColor(!subSyncAllTracks ? android.graphics.Color.parseColor("#00E5FF") : Color.WHITE);
             btnThisTrack.setTypeface(!subSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            btnAllTracks.setTextColor(subSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnAllTracks.setTextColor(subSyncAllTracks ? android.graphics.Color.parseColor("#00E5FF") : Color.WHITE);
             btnAllTracks.setTypeface(subSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         };
         btnThisTrack.setOnClickListener(v -> {
@@ -4318,7 +4318,7 @@ private void restoreSavedAudioTrack() {
 
         TextView btnCancel = makeSoundChip("Cancel", d);
         TextView btnSave = makeSoundChip("Save API Key", d);
-        btnSave.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+        btnSave.setTextColor(android.graphics.Color.parseColor("#00E5FF"));
         btnRow.addView(btnCancel);
         btnRow.addView(btnSave);
         box.addView(btnRow);
@@ -4368,7 +4368,7 @@ private void restoreSavedAudioTrack() {
 
         TextView btnCancel = makeSoundChip("Cancel", d);
         TextView btnSearch = makeSoundChip("Search " + provider, d);
-        btnSearch.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+        btnSearch.setTextColor(android.graphics.Color.parseColor("#00E5FF"));
         btnRow.addView(btnCancel);
         btnRow.addView(btnSearch);
         box.addView(btnRow);
