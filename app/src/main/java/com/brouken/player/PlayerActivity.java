@@ -1721,17 +1721,15 @@ public class PlayerActivity extends Activity {
         java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
         footer.add(TvPlayerDrawer.RowItem.divider("AUDIO OPTIONS"));
         footer.add(new TvPlayerDrawer.RowItem(
+                "Audio Sync",
+                (audioDelayMs != 0 ? (audioDelayMs + " ms") : "0 ms") + (audioSyncAllTracks ? " • All Tracks" : " • This Track"),
+                audioDelayMs != 0,
+                this::showAudioOnlySyncDialog));
+        footer.add(new TvPlayerDrawer.RowItem(
                 "Sound Modes & Boost",
                 getSoundModeSummary() + (soundApplyGlobal ? " • All Videos" : ""),
                 isAnySoundProcessingActive(),
                 this::showSoundModesDialog));
-        footer.add(new TvPlayerDrawer.RowItem(
-                "Audio & Subtitle Sync",
-                (audioDelayMs != 0 || subtitleDelayMs != 0)
-                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
-                        : "Adjust audio & subtitle delay",
-                false,
-                this::showAudioDelayDialog));
         footer.add(new TvPlayerDrawer.RowItem(
                 externalAudioUri != null ? "External Audio (Attached)" : "Load External Audio",
                 "Pick local or LAN audio file",
@@ -1754,12 +1752,10 @@ public class PlayerActivity extends Activity {
         java.util.List<TvPlayerDrawer.RowItem> footer = new java.util.ArrayList<>();
         footer.add(TvPlayerDrawer.RowItem.divider("SUBTITLE OPTIONS"));
         footer.add(new TvPlayerDrawer.RowItem(
-                "Audio & Subtitle Sync",
-                (audioDelayMs != 0 || subtitleDelayMs != 0)
-                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
-                        : "Adjust audio & subtitle delay",
-                false,
-                this::showAudioDelayDialog));
+                "Subtitle Sync",
+                (subtitleDelayMs != 0 ? (subtitleDelayMs + " ms") : "0 ms") + (subSyncAllTracks ? " • All Tracks" : " • This Track"),
+                subtitleDelayMs != 0,
+                this::showSubtitleOnlySyncDialog));
         footer.add(new TvPlayerDrawer.RowItem(
                 externalSubtitleUri != null ? "External Subtitle (Attached)" : "Load External Subtitle",
                 "Pick .srt / .ass / .vtt file",
@@ -2542,6 +2538,7 @@ private void restoreSavedAudioTrack() {
             }
             saveCurrentAudioTrack();
             refreshOsdBadges();
+            restoreVideoSyncDelays();
         }
         
         @Override
@@ -3814,6 +3811,196 @@ private void restoreSavedAudioTrack() {
         aMinus.requestFocus();
     }
 
+    private void showAudioOnlySyncDialog() {
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+
+        TextView status = new TextView(this);
+        status.setTextSize(18);
+        status.setTextColor(Color.WHITE);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setGravity(Gravity.CENTER);
+        status.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
+        layout.addView(status);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+        btnRow.setPadding(0, (int) (14 * d), 0, (int) (18 * d));
+
+        TextView aMinus = makeSoundChip("-50 ms", d);
+        aMinus.setOnClickListener(v -> {
+            audioDelayMs -= 50;
+            status.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
+            saveScopedAudioDelay();
+        });
+
+        TextView aReset = makeSoundChip("Reset", d);
+        aReset.setOnClickListener(v -> {
+            audioDelayMs = 0;
+            status.setText("Audio Delay: 0 ms");
+            saveScopedAudioDelay();
+        });
+
+        TextView aPlus = makeSoundChip("+50 ms", d);
+        aPlus.setOnClickListener(v -> {
+            audioDelayMs += 50;
+            status.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
+            saveScopedAudioDelay();
+        });
+
+        btnRow.addView(aMinus);
+        btnRow.addView(aReset);
+        btnRow.addView(aPlus);
+        layout.addView(btnRow);
+
+        TextView scopeLabel = makeSoundLabel("Sync Scope", d);
+        layout.addView(scopeLabel);
+
+        LinearLayout scopeRow = new LinearLayout(this);
+        scopeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView btnThisTrack = makeSoundChip("This Audio Track", d);
+        TextView btnAllTracks = makeSoundChip("All Audio Tracks", d);
+
+        Runnable refreshScope = () -> {
+            btnThisTrack.setTextColor(!audioSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnThisTrack.setTypeface(!audioSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            btnAllTracks.setTextColor(audioSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnAllTracks.setTypeface(audioSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        };
+        btnThisTrack.setOnClickListener(v -> {
+            audioSyncAllTracks = false;
+            saveScopedAudioDelay();
+            refreshScope.run();
+        });
+        btnAllTracks.setOnClickListener(v -> {
+            audioSyncAllTracks = true;
+            saveScopedAudioDelay();
+            refreshScope.run();
+        });
+        refreshScope.run();
+        scopeRow.addView(btnThisTrack);
+        scopeRow.addView(btnAllTracks);
+        layout.addView(scopeRow);
+
+        TvPlayerDrawer.showCustomView(this, "Audio Sync", layout, "Reset Audio Delay", () -> {
+            audioDelayMs = 0;
+            status.setText("Audio Delay: 0 ms");
+            saveScopedAudioDelay();
+        }, this::saveScopedAudioDelay);
+        aMinus.requestFocus();
+    }
+
+    private void showSubtitleOnlySyncDialog() {
+        final long initialSubDelay = subtitleDelayMs;
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
+
+        TextView status = new TextView(this);
+        status.setTextSize(18);
+        status.setTextColor(Color.WHITE);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
+        status.setGravity(Gravity.CENTER);
+        status.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
+        layout.addView(status);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.CENTER);
+        btnRow.setPadding(0, (int) (14 * d), 0, (int) (18 * d));
+
+        TextView sMinus = makeSoundChip("-100 ms", d);
+        sMinus.setOnClickListener(v -> {
+            subtitleDelayMs -= 100;
+            status.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
+            saveScopedSubDelay();
+        });
+
+        TextView sReset = makeSoundChip("Reset", d);
+        sReset.setOnClickListener(v -> {
+            subtitleDelayMs = 0;
+            status.setText("Subtitle Delay: 0 ms");
+            saveScopedSubDelay();
+        });
+
+        TextView sPlus = makeSoundChip("+100 ms", d);
+        sPlus.setOnClickListener(v -> {
+            subtitleDelayMs += 100;
+            status.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
+            saveScopedSubDelay();
+        });
+
+        btnRow.addView(sMinus);
+        btnRow.addView(sReset);
+        btnRow.addView(sPlus);
+        layout.addView(btnRow);
+
+        TextView scopeLabel = makeSoundLabel("Sync Scope", d);
+        layout.addView(scopeLabel);
+
+        LinearLayout scopeRow = new LinearLayout(this);
+        scopeRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView btnThisTrack = makeSoundChip("This Subtitle Track", d);
+        TextView btnAllTracks = makeSoundChip("All Subtitle Tracks", d);
+
+        Runnable refreshScope = () -> {
+            btnThisTrack.setTextColor(!subSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnThisTrack.setTypeface(!subSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            btnAllTracks.setTextColor(subSyncAllTracks ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            btnAllTracks.setTypeface(subSyncAllTracks ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        };
+        btnThisTrack.setOnClickListener(v -> {
+            subSyncAllTracks = false;
+            saveScopedSubDelay();
+            refreshScope.run();
+        });
+        btnAllTracks.setOnClickListener(v -> {
+            subSyncAllTracks = true;
+            saveScopedSubDelay();
+            refreshScope.run();
+        });
+        refreshScope.run();
+        scopeRow.addView(btnThisTrack);
+        scopeRow.addView(btnAllTracks);
+        layout.addView(scopeRow);
+
+        TvPlayerDrawer.showCustomView(this, "Subtitle Sync", layout, "Reset Subtitle Delay", () -> {
+            subtitleDelayMs = 0;
+            status.setText("Subtitle Delay: 0 ms");
+            saveScopedSubDelay();
+        }, () -> {
+            saveScopedSubDelay();
+            if (subtitleDelayMs != initialSubDelay && haveMedia && player != null) {
+                saveVideoAudioPreference(true);
+                final Uri keptExtAudio = externalAudioUri;
+                final Uri keptExtSub = externalSubtitleUri;
+                final long resumePos = player.getCurrentPosition();
+                final boolean wasPlaying = player.isPlaying();
+                suppressResumeDialogOnce = true;
+                releasePlayer(true);
+                if (keptExtAudio != null) {
+                    externalAudioUri = keptExtAudio;
+                    externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                    selectExternalAudioPending = true;
+                }
+                if (keptExtSub != null) {
+                    externalSubtitleUri = keptExtSub;
+                    externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                }
+                initializePlayer();
+                if (player != null) {
+                    if (resumePos > 0) player.seekTo(resumePos);
+                    if (wasPlaying) player.play();
+                }
+            }
+        });
+        sMinus.requestFocus();
+    }
+    
     private boolean isAudioUri(Uri uri) {
         if (uri == null || uri.getPath() == null) return false;
         String p = uri.getPath().toLowerCase();
@@ -4791,18 +4978,80 @@ private void restoreSavedAudioTrack() {
 
     private void restoreVideoSyncDelays() {
         String key = getAudioPrefKey();
-        if (key == null || key.isEmpty()) {
-            audioDelayMs = 0L;
-            subtitleDelayMs = 0L;
-            updateSyncButtonLabel();
-            return;
+        android.content.SharedPreferences sp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
+        audioSyncAllTracks = sp.getBoolean("a_all_" + key, false);
+        subSyncAllTracks = sp.getBoolean("s_all_" + key, false);
+
+        if (audioSyncAllTracks) {
+            audioDelayMs = sp.getLong("delay_" + key, 0L);
+        } else {
+            String aTrackKey = "delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_AUDIO);
+            audioDelayMs = sp.contains(aTrackKey) ? sp.getLong(aTrackKey, 0L) : sp.getLong("delay_" + key, 0L);
         }
+
+        if (subSyncAllTracks) {
+            subtitleDelayMs = sp.getLong("sub_delay_" + key, 0L);
+        } else {
+            String sTrackKey = "sub_delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_TEXT);
+            subtitleDelayMs = sp.contains(sTrackKey) ? sp.getLong(sTrackKey, 0L) : sp.getLong("sub_delay_" + key, 0L);
+        }
+        updateSyncButtonLabel();
         android.content.SharedPreferences delaySp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
         audioDelayMs = delaySp.getLong("delay_" + key, 0L);
         subtitleDelayMs = delaySp.getLong("sub_delay_" + key, 0L);
         updateSyncButtonLabel();
     }
 
+    private boolean audioSyncAllTracks = false;
+    private boolean subSyncAllTracks = false;
+
+    private String getActiveTrackSyncKey(int trackType) {
+        if (player == null) return "default";
+        androidx.media3.common.Tracks tracks = player.getCurrentTracks();
+        int groupIdx = 0;
+        for (androidx.media3.common.Tracks.Group g : tracks.getGroups()) {
+            if (g.getType() != trackType) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (g.isTrackSelected(i)) {
+                    androidx.media3.common.Format f = g.getTrackFormat(i);
+                    String idPart = (f.id != null && !f.id.isEmpty()) ? f.id : (groupIdx + "_" + i);
+                    String langPart = (f.language != null && !f.language.isEmpty()) ? f.language : "und";
+                    return idPart + "_" + langPart;
+                }
+            }
+            groupIdx++;
+        }
+        return "default";
+    }
+
+    private void saveScopedAudioDelay() {
+        String key = getAudioPrefKey();
+        if (key == null || key.isEmpty()) return;
+        android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE).edit();
+        ed.putBoolean("a_all_" + key, audioSyncAllTracks);
+        if (audioSyncAllTracks) {
+            ed.putLong("delay_" + key, audioDelayMs);
+        } else {
+            ed.putLong("delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_AUDIO), audioDelayMs);
+        }
+        ed.commit();
+        updateSyncButtonLabel();
+    }
+
+    private void saveScopedSubDelay() {
+        String key = getAudioPrefKey();
+        if (key == null || key.isEmpty()) return;
+        android.content.SharedPreferences.Editor ed = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE).edit();
+        ed.putBoolean("s_all_" + key, subSyncAllTracks);
+        if (subSyncAllTracks) {
+            ed.putLong("sub_delay_" + key, subtitleDelayMs);
+        } else {
+            ed.putLong("sub_delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_TEXT), subtitleDelayMs);
+        }
+        ed.commit();
+        updateSyncButtonLabel();
+    }
+    
     private void syncSoundModeBeforeInit() {
         android.content.SharedPreferences sp = getSharedPreferences("jsplayer_sound_prefs", MODE_PRIVATE);
         String key = getAudioPrefKey();
