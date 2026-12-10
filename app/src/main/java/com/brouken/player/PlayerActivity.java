@@ -1028,7 +1028,7 @@ public class PlayerActivity extends Activity {
 
         android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
         spinner.setIndeterminate(true);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(OsdBadgeHelper.COLOR_CYAN));
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#00E5FF")));
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams((int) (26 * dBuf), (int) (26 * dBuf));
         spLp.marginEnd = (int) (12 * dBuf);
         spinner.setLayoutParams(spLp);
@@ -4444,7 +4444,7 @@ private void restoreSavedAudioTrack() {
             if (!meta.isEmpty()) {
                 TextView badge = new TextView(this);
                 badge.setText(meta);
-                badge.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+                badge.setTextColor(android.graphics.Color.parseColor("#00E5FF");
                 badge.setTextSize(11);
                 badge.setTypeface(Typeface.DEFAULT_BOLD);
                 badge.setBackgroundResource(R.drawable.tv_rail_bg);
