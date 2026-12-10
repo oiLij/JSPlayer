@@ -659,7 +659,8 @@ public class TvHomeActivity extends Activity {
         @NonNull
         @Override
         public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            LinearLayout row = new LinearLayout(parent.getContext());
+            android.content.Context ctx = parent.getContext();
+            LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(
@@ -667,35 +668,89 @@ public class TvHomeActivity extends Activity {
             lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             row.setLayoutParams(lp);
 
-            ImageView iv = new ImageView(parent.getContext());
+            // Media Thumbnail Container (with runtime overlay pill)
+            android.widget.FrameLayout thumbBox = new android.widget.FrameLayout(ctx);
+            thumbBox.setBackgroundColor(Color.parseColor("#1A2230"));
+
+            ImageView thumbImg = new ImageView(ctx);
+            thumbImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            thumbBox.addView(thumbImg, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            TextView runtimePill = new TextView(ctx);
+            runtimePill.setTextColor(Color.WHITE);
+            runtimePill.setTextSize(10);
+            runtimePill.setTypeface(Typeface.DEFAULT_BOLD);
+            runtimePill.setBackgroundColor(Color.parseColor("#CC0B0E14"));
+            runtimePill.setPadding(dp(5), dp(2), dp(5), dp(2));
+            runtimePill.setVisibility(View.GONE);
+            android.widget.FrameLayout.LayoutParams pillLp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM | Gravity.END);
+            pillLp.setMargins(0, 0, dp(5), dp(5));
+            thumbBox.addView(runtimePill, pillLp);
+            row.addView(thumbBox);
+
+            // Standard Icon (for folders, servers, navigation rows)
+            ImageView iv = new ImageView(ctx);
             LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(dp(22), dp(22));
             ivLp.setMarginEnd(dp(12));
             iv.setLayoutParams(ivLp);
             row.addView(iv);
 
-            TextView tv = new TextView(parent.getContext());
-            tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            tv.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(tv);
+            // Text Column (Title + Size/Runtime/Codec Metadata)
+            LinearLayout textCol = new LinearLayout(ctx);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            textCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            return new VH(row, iv, tv);
+            TextView tv = new TextView(ctx);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            textCol.addView(tv);
+
+            TextView tvMeta = new TextView(ctx);
+            tvMeta.setTextColor(Color.parseColor("#90A4AE"));
+            tvMeta.setTextSize(12);
+            tvMeta.setMaxLines(1);
+            tvMeta.setEllipsize(TextUtils.TruncateAt.END);
+            tvMeta.setPadding(0, dp(3), 0, 0);
+            tvMeta.setVisibility(View.GONE);
+            textCol.addView(tvMeta);
+
+            row.addView(textCol);
+
+            return new VH(row, thumbBox, thumbImg, runtimePill, iv, textCol, tv, tvMeta);
         }
 
         @Override
         public void onBindViewHolder(@NonNull VH holder, int position) {
             NetworkBrowser.NetItem item = items.get(position);
             LinearLayout row = holder.row;
+            android.widget.FrameLayout thumbBox = holder.thumbBox;
+            ImageView thumbImg = holder.thumbImg;
+            TextView runtimePill = holder.runtimePill;
             ImageView iv = holder.icon;
+            LinearLayout textCol = holder.textCol;
             TextView tv = holder.title;
+            TextView tvMeta = holder.meta;
+
+            holder.boundUrl = item.path;
 
             if (item.type == NetworkBrowser.TYPE_HEADER) {
+                thumbBox.setVisibility(View.GONE);
                 iv.setVisibility(View.GONE);
+                tvMeta.setVisibility(View.GONE);
+                row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setBackground(null);
                 row.setPadding(dp(4), dp(14), dp(4), dp(4));
                 row.setFocusable(false);
                 row.setClickable(false);
                 row.setOnClickListener(null);
                 row.setOnLongClickListener(null);
+                LinearLayout.LayoutParams colLp = (LinearLayout.LayoutParams) textCol.getLayoutParams();
+                colLp.width = 0;
+                colLp.weight = 1f;
+                textCol.setLayoutParams(colLp);
+                tv.setGravity(Gravity.START);
                 tv.setMaxLines(1);
                 tv.setText(item.title);
                 tv.setTextColor(Color.parseColor("#80FFFFFF"));
@@ -704,27 +759,70 @@ public class TvHomeActivity extends Activity {
                 return;
             }
 
-            boolean gridCard = (activeServer != null && isGridMode);
-            row.setOrientation(gridCard ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
-            row.setGravity(gridCard ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams ivLp = (LinearLayout.LayoutParams) iv.getLayoutParams();
-            ivLp.width = dp(gridCard ? 34 : 22);
-            ivLp.height = dp(gridCard ? 34 : 22);
-            ivLp.setMarginEnd(gridCard ? 0 : dp(12));
-            ivLp.bottomMargin = gridCard ? dp(8) : 0;
-            iv.setLayoutParams(ivLp);
+            boolean isMedia = (item.type == NetworkBrowser.TYPE_MEDIA || item.type == TYPE_HISTORY_ITEM);
+            boolean largeGrid = (activeServer != null && viewMode == VIEW_GRID);
+            boolean tileCard = (activeServer != null && viewMode == VIEW_TILE);
 
-            LinearLayout.LayoutParams tvLp = (LinearLayout.LayoutParams) tv.getLayoutParams();
-            tvLp.width = gridCard ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
-            tvLp.weight = gridCard ? 0f : 1f;
-            tv.setLayoutParams(tvLp);
-            tv.setGravity(gridCard ? Gravity.CENTER_HORIZONTAL : Gravity.START);
-            tv.setMaxLines(gridCard ? 2 : 1);
+            // Large Grid = Vertical (top media/icon, bottom title+meta); List & Tile = Horizontal
+            row.setOrientation(largeGrid ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            row.setGravity(largeGrid ? Gravity.CENTER_HORIZONTAL : Gravity.CENTER_VERTICAL);
 
-            iv.setVisibility(View.VISIBLE);
-            iv.setImageResource(pickIcon(item.type));
+            LinearLayout.LayoutParams colLp = (LinearLayout.LayoutParams) textCol.getLayoutParams();
+            colLp.width = largeGrid ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
+            colLp.weight = largeGrid ? 0f : 1f;
+            textCol.setLayoutParams(colLp);
+
+            tv.setGravity(largeGrid ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            tvMeta.setGravity(largeGrid ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            tv.setMaxLines(largeGrid ? 2 : (tileCard ? 2 : 1));
+
+            if (isMedia) {
+                iv.setVisibility(View.GONE);
+                thumbBox.setVisibility(View.VISIBLE);
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                        largeGrid ? ViewGroup.LayoutParams.MATCH_PARENT : dp(tileCard ? 76 : 92),
+                        dp(largeGrid ? 126 : (tileCard ? 44 : 52)));
+                tLp.setMarginEnd(largeGrid ? 0 : dp(tileCard ? 10 : 14));
+                tLp.bottomMargin = largeGrid ? dp(10) : 0;
+                thumbBox.setLayoutParams(tLp);
+
+                thumbImg.setImageResource(R.drawable.ic_item_media);
+                thumbImg.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+                runtimePill.setVisibility(View.GONE);
+                tvMeta.setVisibility(View.GONE);
+
+                if (item.path != null) {
+                    MediaProbeHelper.MediaMeta cached = MediaProbeHelper.getCached(item.path);
+                    if (cached != null) {
+                        applyMediaMeta(holder, cached, largeGrid, tileCard);
+                    } else {
+                        MediaProbeHelper.loadAsync(TvHomeActivity.this, item.path, item.title, 0L, (url, meta) -> {
+                            if (url.equals(holder.boundUrl)) {
+                                applyMediaMeta(holder, meta, largeGrid, tileCard);
+                            }
+                        });
+                    }
+                }
+            } else {
+                thumbBox.setVisibility(View.GONE);
+                iv.setVisibility(View.VISIBLE);
+                tvMeta.setVisibility(View.GONE);
+                LinearLayout.LayoutParams ivLp = (LinearLayout.LayoutParams) iv.getLayoutParams();
+                int iconDp = largeGrid ? 46 : (tileCard ? 24 : 22);
+                ivLp.width = dp(iconDp);
+                ivLp.height = dp(iconDp);
+                ivLp.setMarginEnd(largeGrid ? 0 : dp(tileCard ? 10 : 12));
+                ivLp.bottomMargin = largeGrid ? dp(10) : 0;
+                iv.setLayoutParams(ivLp);
+                iv.setImageResource(pickIcon(item.type));
+            }
+
             row.setBackgroundResource(R.drawable.tv_card_bg);
-            row.setPadding(dp(16), dp(gridCard ? 18 : 13), dp(16), dp(gridCard ? 18 : 13));
+            row.setPadding(
+                    dp(largeGrid ? 16 : (tileCard ? 10 : 14)),
+                    dp(largeGrid ? 16 : (tileCard ? 10 : 12)),
+                    dp(largeGrid ? 16 : (tileCard ? 10 : 14)),
+                    dp(largeGrid ? 16 : (tileCard ? 10 : 12)));
             row.setFocusable(true);
             row.setClickable(true);
 
@@ -734,8 +832,8 @@ public class TvHomeActivity extends Activity {
             }
             tv.setText(display);
             tv.setTextColor(Color.WHITE);
-            tv.setTextSize(gridCard ? 14 : 15);
-            tv.setTypeface(Typeface.DEFAULT);
+            tv.setTextSize(largeGrid ? 16 : (tileCard ? 13 : 15));
+            tv.setTypeface(largeGrid ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
             final String cleanDisplay = display;
             row.setOnClickListener(v -> {
@@ -844,6 +942,27 @@ public class TvHomeActivity extends Activity {
             }
         }
 
+        private void applyMediaMeta(VH holder, MediaProbeHelper.MediaMeta meta, boolean largeGrid, boolean tileCard) {
+            if (meta.thumb != null) {
+                holder.thumbImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                holder.thumbImg.setImageBitmap(meta.thumb);
+            }
+            if (largeGrid && meta.durationText != null && !meta.durationText.isEmpty()) {
+                holder.runtimePill.setText(meta.durationText);
+                holder.runtimePill.setVisibility(View.VISIBLE);
+            } else {
+                holder.runtimePill.setVisibility(View.GONE);
+            }
+            String sub = meta.buildSubline();
+            if (!sub.isEmpty()) {
+                holder.meta.setText(sub);
+                holder.meta.setTextSize(tileCard ? 11 : 12);
+                holder.meta.setVisibility(View.VISIBLE);
+            } else {
+                holder.meta.setVisibility(View.GONE);
+            }
+        }
+
         private int pickIcon(int type) {
             if (type == NetworkBrowser.TYPE_FOLDER || type == TYPE_SOURCE_LOCAL || type == TYPE_PINNED_FOLDER) {
                 return R.drawable.ic_osd_folder;
@@ -868,13 +987,26 @@ public class TvHomeActivity extends Activity {
 
         class VH extends RecyclerView.ViewHolder {
             final LinearLayout row;
+            final android.widget.FrameLayout thumbBox;
+            final ImageView thumbImg;
+            final TextView runtimePill;
             final ImageView icon;
+            final LinearLayout textCol;
             final TextView title;
-            VH(LinearLayout row, ImageView icon, TextView title) {
+            final TextView meta;
+            String boundUrl;
+
+            VH(LinearLayout row, android.widget.FrameLayout thumbBox, ImageView thumbImg,
+               TextView runtimePill, ImageView icon, LinearLayout textCol, TextView title, TextView meta) {
                 super(row);
                 this.row = row;
+                this.thumbBox = thumbBox;
+                this.thumbImg = thumbImg;
+                this.runtimePill = runtimePill;
                 this.icon = icon;
+                this.textCol = textCol;
                 this.title = title;
+                this.meta = meta;
             }
         }
     }
