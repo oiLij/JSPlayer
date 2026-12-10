@@ -53,14 +53,19 @@ public class TvHomeActivity extends Activity {
     private static final int TYPE_SOURCE_NETWORK = 9905;
     private static final int TYPE_PINNED_FOLDER = 9906;
 
-    private static final int SORT_NAME_ASC = 0;
-    private static final int SORT_NAME_DESC = 1;
-    private static final int SORT_SIZE_DESC = 2;
+    private static final int SORT_FOLDERS_ASC = 0;
+    private static final int SORT_FOLDERS_DESC = 1;
+    private static final int SORT_FILES_ASC = 2;
+    private static final int SORT_FILES_DESC = 3;
+
+    private static final int VIEW_LIST = 0;
+    private static final int VIEW_GRID = 1; // 2-col large cards
+    private static final int VIEW_TILE = 2; // 3-col horizontal tiles
 
     private static final String PREF_HOME = "tv_home_prefs";
     private static final String KEY_HISTORY_JSON = "items_json";
     private static final String KEY_PINS_JSON = "pinned_folders_json";
-    private static final String KEY_GRID_MODE = "browser_grid_mode";
+    private static final String KEY_VIEW_MODE = "browser_view_mode_v2";
     private static final String KEY_SORT_MODE = "browser_sort_mode";
 
     private TextView tvHeader;
@@ -89,8 +94,8 @@ public class TvHomeActivity extends Activity {
 
     private int activeTab = TAB_HOME;
     private int hubScanGen = 0;
-    private boolean isGridMode = false;
-    private int sortMode = SORT_NAME_ASC;
+    private int viewMode = VIEW_LIST;
+    private int sortMode = SORT_FOLDERS_ASC;
 
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -108,8 +113,8 @@ public class TvHomeActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_tv_home);
 
-        isGridMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getBoolean(KEY_GRID_MODE, false);
-        sortMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getInt(KEY_SORT_MODE, SORT_NAME_ASC);
+        viewMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getInt(KEY_VIEW_MODE, VIEW_LIST);
+        sortMode = getSharedPreferences(PREF_HOME, MODE_PRIVATE).getInt(KEY_SORT_MODE, SORT_FOLDERS_ASC);
 
         tvHeader = findViewById(R.id.tv_header);
         tvClock = findViewById(R.id.tv_clock);
@@ -134,8 +139,8 @@ public class TvHomeActivity extends Activity {
         navSettings = findViewById(R.id.nav_settings);
 
         btnViewMode.setOnClickListener(v -> {
-            isGridMode = !isGridMode;
-            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putBoolean(KEY_GRID_MODE, isGridMode).apply();
+            viewMode = (viewMode + 1) % 3;
+            getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putInt(KEY_VIEW_MODE, viewMode).apply();
             updateBrowserToolbar();
             if (activeServer != null) {
                 applyLayoutManager(true);
@@ -144,7 +149,7 @@ public class TvHomeActivity extends Activity {
         });
 
         btnSortMode.setOnClickListener(v -> {
-            sortMode = (sortMode + 1) % 3;
+            sortMode = (sortMode + 1) % 4;
             getSharedPreferences(PREF_HOME, MODE_PRIVATE).edit().putInt(KEY_SORT_MODE, sortMode).apply();
             updateBrowserToolbar();
             if (activeServer != null) {
@@ -176,7 +181,9 @@ public class TvHomeActivity extends Activity {
     }
 
     private void applyLayoutManager(boolean allowGrid) {
-        if (allowGrid && isGridMode) {
+        if (allowGrid && viewMode == VIEW_GRID) {
+            tvList.setLayoutManager(new GridLayoutManager(this, 2));
+        } else if (allowGrid && viewMode == VIEW_TILE) {
             tvList.setLayoutManager(new GridLayoutManager(this, 3));
         } else {
             tvList.setLayoutManager(new LinearLayoutManager(this));
@@ -187,12 +194,21 @@ public class TvHomeActivity extends Activity {
         boolean inFolder = activeServer != null;
         btnViewMode.setVisibility(inFolder ? View.VISIBLE : View.GONE);
         btnSortMode.setVisibility(inFolder ? View.VISIBLE : View.GONE);
-        btnViewMode.setText(isGridMode ? "View: Grid" : "View: List");
-        String sortLabel = sortMode == SORT_NAME_DESC ? "Sort: Name Z-A"
-                : (sortMode == SORT_SIZE_DESC ? "Sort: Size" : "Sort: Name A-Z");
-        btnSortMode.setText(sortLabel);
-    }
 
+        String vLabel = viewMode == VIEW_GRID ? "View: Grid"
+                : (viewMode == VIEW_TILE ? "View: Tile" : "View: List");
+        btnViewMode.setText(vLabel);
+
+        String sLabel;
+        switch (sortMode) {
+            case SORT_FOLDERS_DESC: sLabel = "Sort: Folders Z-A"; break;
+            case SORT_FILES_ASC:    sLabel = "Sort: Files A-Z"; break;
+            case SORT_FILES_DESC:   sLabel = "Sort: Files Z-A"; break;
+            default:                sLabel = "Sort: Folders A-Z"; break;
+        }
+        btnSortMode.setText(sLabel);
+    }
+    
     @Override
     protected void onResume() {
         super.onResume();
@@ -427,19 +443,28 @@ public class TvHomeActivity extends Activity {
             if (n.type == NetworkBrowser.TYPE_FOLDER) folders.add(n);
             else files.add(n);
         }
+        boolean desc = (sortMode == SORT_FOLDERS_DESC || sortMode == SORT_FILES_DESC);
+        boolean filesFirst = (sortMode == SORT_FILES_ASC || sortMode == SORT_FILES_DESC);
+
         Collections.sort(folders, (a, b) -> {
             String ta = a.title != null ? a.title.replace("[Folder] ", "") : "";
             String tb = b.title != null ? b.title.replace("[Folder] ", "") : "";
-            return sortMode == SORT_NAME_DESC ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
+            return desc ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
         });
         Collections.sort(files, (a, b) -> {
             String ta = a.title != null ? a.title : "";
             String tb = b.title != null ? b.title : "";
-            return sortMode == SORT_NAME_DESC ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
+            return desc ? tb.compareToIgnoreCase(ta) : ta.compareToIgnoreCase(tb);
         });
+
         List<NetworkBrowser.NetItem> sorted = new ArrayList<>(folders.size() + files.size());
-        sorted.addAll(folders);
-        sorted.addAll(files);
+        if (filesFirst) {
+            sorted.addAll(files);
+            sorted.addAll(folders);
+        } else {
+            sorted.addAll(folders);
+            sorted.addAll(files);
+        }
         adapter.setItems(sorted);
     }
 
