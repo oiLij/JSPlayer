@@ -1747,11 +1747,6 @@ public class PlayerActivity extends Activity {
                         }
                     });
                 }));
-        footer.add(new TvPlayerDrawer.RowItem(
-                "Default Audio & Subtitle Languages",
-                "Set preferred track languages",
-                false,
-                this::showDefaultLanguagesDialog));
         TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_AUDIO, "Audio Track", footer, this::refreshOsdBadges);
     }
 
@@ -1790,17 +1785,17 @@ public class PlayerActivity extends Activity {
                 "Font size, color, background & vertical offset",
                 false,
                 () -> SubtitleStyleHelper.showAppearanceDialog(this, () -> updateSubtitleStyle(this))));
-        footer.add(new TvPlayerDrawer.RowItem(
-                "Default Audio & Subtitle Languages",
-                "Set preferred track languages",
-                false,
-                this::showDefaultLanguagesDialog));
         TvPlayerDrawer.showTrackDrawer(this, player, androidx.media3.common.C.TRACK_TYPE_TEXT, "Subtitles", footer, this::refreshOsdBadges);
     }
 
     private void showPlayerSettingsDrawer() {
         java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
         rows.add(TvPlayerDrawer.RowItem.divider("PLAYBACK & MORE"));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Aspect Ratio",
+                getCurrentAspectLabel(),
+                false,
+                this::showAspectRatioDrawer));
         rows.add(new TvPlayerDrawer.RowItem(
                 "Sound Modes & Boost",
                 getSoundModeSummary() + (soundApplyGlobal ? " • All Videos" : ""),
@@ -1840,6 +1835,42 @@ public class PlayerActivity extends Activity {
                 false,
                 () -> startActivity(new Intent(this, SettingsActivity.class))));
         TvPlayerDrawer.show(this, "Player Settings", rows);
+    }
+
+    private String getCurrentAspectLabel() {
+        int mode = playerView != null ? playerView.getResizeMode() : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        if (mode == androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM) return "Zoom (Crop to Fill)";
+        if (mode == androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL) return "Stretch (Fill Screen)";
+        if (mode == androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH) return "Fixed Width";
+        if (mode == androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT) return "Fixed Height";
+        return "Fit to Screen";
+    }
+
+    private void showAspectRatioDrawer() {
+        int cur = playerView != null ? playerView.getResizeMode() : androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT;
+        int[] modes = {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH,
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIXED_HEIGHT
+        };
+        String[] titles = {"Fit to Screen", "Zoom (Crop to Fill)", "Stretch (Fill Screen)", "Fixed Width", "Fixed Height"};
+        String[] subs = {"Original aspect ratio", "Fill screen without black bars", "Stretch image to screen edges", "Lock width, scale height", "Lock height, scale width"};
+
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < modes.length; i++) {
+            final int targetMode = modes[i];
+            rows.add(new TvPlayerDrawer.RowItem(titles[i], subs[i], cur == targetMode, () -> {
+                if (playerView != null) {
+                    playerView.setResizeMode(targetMode);
+                }
+                if (mPrefs != null) {
+                    mPrefs.resizeMode = targetMode;
+                }
+            }));
+        }
+        TvPlayerDrawer.show(this, "Aspect Ratio", rows);
     }
     
     private void saveCurrentAudioTrack() {
@@ -3967,72 +3998,203 @@ private void restoreSavedAudioTrack() {
     }
 
     private void showSubdlKeyDialog() {
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
         android.widget.EditText et = new android.widget.EditText(this);
-        et.setHint("Paste SubDL API Key");
+        et.setHint("Paste SubDL API Key (subdl.com/panel/api)");
         et.setText(SubtitleOnlineHelper.getApiKey(this));
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("SubDL API Key (subdl.com/panel/api)")
-                .setView(et)
-                .setPositiveButton("Save", (d, w) -> SubtitleOnlineHelper.saveApiKey(this, et.getText().toString()))
-                .setNegativeButton("Cancel", null)
-                .show();
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#80FFFFFF"));
+        et.setBackgroundResource(R.drawable.tv_card_bg);
+        et.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
+        et.setSingleLine(true);
+        box.addView(et);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = (int) (16 * d);
+        btnRow.setLayoutParams(rowLp);
+
+        TextView btnCancel = makeSoundChip("Cancel", d);
+        TextView btnSave = makeSoundChip("Save API Key", d);
+        btnSave.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+        btnRow.addView(btnCancel);
+        btnRow.addView(btnSave);
+        box.addView(btnRow);
+
+        android.app.Dialog dlg = TvPlayerDrawer.showCenterModal(this, "SubDL API Key", box, 520);
+        btnCancel.setOnClickListener(v -> dlg.dismiss());
+        btnSave.setOnClickListener(v -> {
+            SubtitleOnlineHelper.saveApiKey(this, et.getText().toString());
+            dlg.dismiss();
+            showSubtitleSourceDialog();
+        });
+        et.requestFocus();
     }
 
     private void showOnlineSubSearchDialog(boolean useSubdl) {
         String apiKey = SubtitleOnlineHelper.getApiKey(this);
         if (useSubdl && apiKey.isEmpty()) {
-            android.widget.Toast.makeText(this, "SubDL needs an API key. Add it manually first.", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, "SubDL needs an API key. Add it first.", android.widget.Toast.LENGTH_LONG).show();
             showSubdlKeyDialog();
             return;
         }
+
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
         android.widget.EditText et = new android.widget.EditText(this);
         String defaultTitle = getIntent() != null ? getIntent().getStringExtra(API_TITLE) : "";
         et.setText(SubtitleOnlineHelper.cleanQuery(defaultTitle));
         et.setHint("Movie or Series Name");
+        et.setTextColor(Color.WHITE);
+        et.setHintTextColor(Color.parseColor("#80FFFFFF"));
+        et.setBackgroundResource(R.drawable.tv_card_bg);
+        et.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
+        et.setSingleLine(true);
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        box.addView(et);
 
         String provider = useSubdl ? "SubDL" : "OpenSubtitles";
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Search " + provider)
-                .setView(et)
-                .setPositiveButton("Search", (d, w) -> {
-                    String q = et.getText().toString().trim();
-                    if (q.isEmpty()) return;
-                    android.widget.Toast.makeText(this, "Searching " + provider + "...", android.widget.Toast.LENGTH_SHORT).show();
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowLp.topMargin = (int) (16 * d);
+        btnRow.setLayoutParams(rowLp);
 
-                    SubtitleOnlineHelper.SearchCallback cb = (results, err) -> {
-                        if (err != null || results.isEmpty()) {
-                            android.widget.Toast.makeText(this, err != null ? "Error: " + err : "No subtitles found", android.widget.Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        String[] items = new String[results.size()];
-                        for (int i = 0; i < results.size(); i++) items[i] = results.get(i).title;
-                        java.util.List<TvPlayerDrawer.RowItem> subRows = new java.util.ArrayList<>();
-                        for (int i = 0; i < results.size(); i++) {
-                            final int idx = i;
-                            subRows.add(new TvPlayerDrawer.RowItem(results.get(i).title, provider, false, () -> {
-                                android.widget.Toast.makeText(this, "Downloading...", android.widget.Toast.LENGTH_SHORT).show();
-                                SubtitleOnlineHelper.downloadAndExtract(this, results.get(idx), (file, dlErr) -> {
-                                    if (dlErr != null || file == null) {
-                                        android.widget.Toast.makeText(this, "Download failed: " + dlErr, android.widget.Toast.LENGTH_LONG).show();
-                                    } else {
-                                        attachExternalSubtitle(Uri.fromFile(file));
-                                    }
-                                });
-                            }));
-                        }
-                        TvPlayerDrawer.show(this, "Select Subtitle (" + provider + ")", subRows);
-                    };
+        TextView btnCancel = makeSoundChip("Cancel", d);
+        TextView btnSearch = makeSoundChip("Search " + provider, d);
+        btnSearch.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+        btnRow.addView(btnCancel);
+        btnRow.addView(btnSearch);
+        box.addView(btnRow);
 
-                    if (useSubdl) {
-                        SubtitleOnlineHelper.searchSubdl(this, apiKey, q, cb);
-                    } else {
-                        SubtitleOnlineHelper.searchOpenSubtitles(this, q, cb);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        android.app.Dialog searchDlg = TvPlayerDrawer.showCenterModal(this, "Search " + provider, box, 540);
+        btnCancel.setOnClickListener(v -> searchDlg.dismiss());
+
+        Runnable runSearch = () -> {
+            String q = et.getText().toString().trim();
+            if (q.isEmpty()) return;
+            searchDlg.dismiss();
+            android.widget.Toast.makeText(this, "Searching " + provider + "...", android.widget.Toast.LENGTH_SHORT).show();
+
+            SubtitleOnlineHelper.SearchCallback cb = (results, err) -> {
+                if (err != null || results.isEmpty()) {
+                    android.widget.Toast.makeText(this, err != null ? "Error: " + err : "No subtitles found", android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showOnlineSubResultsModal(provider, results);
+            };
+
+            if (useSubdl) {
+                SubtitleOnlineHelper.searchSubdl(this, apiKey, q, cb);
+            } else {
+                SubtitleOnlineHelper.searchOpenSubtitles(this, q, cb);
+            }
+        };
+
+        btnSearch.setOnClickListener(v -> runSearch.run());
+        et.setOnEditorActionListener((v, actionId, event) -> {
+            runSearch.run();
+            return true;
+        });
+        et.requestFocus();
     }
 
+    private void showOnlineSubResultsModal(String provider, java.util.List<SubtitleOnlineHelper.SubResult> results) {
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        final android.app.Dialog[] resDlg = new android.app.Dialog[1];
+        View firstFocus = null;
+
+        for (int i = 0; i < results.size(); i++) {
+            final SubtitleOnlineHelper.SubResult item = results.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackgroundResource(R.drawable.tv_card_bg);
+            row.setPadding((int) (14 * d), (int) (11 * d), (int) (14 * d), (int) (11 * d));
+            row.setFocusable(true);
+            row.setClickable(true);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = (int) (8 * d);
+            row.setLayoutParams(rLp);
+
+            // Full 2-line wrapped release title
+            TextView tvTitle = new TextView(this);
+            tvTitle.setText(item.title);
+            tvTitle.setTextColor(Color.WHITE);
+            tvTitle.setTextSize(14);
+            tvTitle.setMaxLines(2);
+            tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tLp.marginEnd = (int) (12 * d);
+            tvTitle.setLayoutParams(tLp);
+            row.addView(tvTitle);
+
+            // Format & Size pill (e.g. "ASS • 42 KB" or "SRT")
+            String meta = extractSubFormatAndSize(item);
+            if (!meta.isEmpty()) {
+                TextView badge = new TextView(this);
+                badge.setText(meta);
+                badge.setTextColor(OsdBadgeHelper.COLOR_CYAN);
+                badge.setTextSize(11);
+                badge.setTypeface(Typeface.DEFAULT_BOLD);
+                badge.setBackgroundResource(R.drawable.tv_rail_bg);
+                badge.setPadding((int) (10 * d), (int) (5 * d), (int) (10 * d), (int) (5 * d));
+                row.addView(badge);
+            }
+
+            row.setOnClickListener(v -> {
+                if (resDlg[0] != null) resDlg[0].dismiss();
+                android.widget.Toast.makeText(this, "Downloading...", android.widget.Toast.LENGTH_SHORT).show();
+                SubtitleOnlineHelper.downloadAndExtract(this, item, (file, dlErr) -> {
+                    if (dlErr != null || file == null) {
+                        android.widget.Toast.makeText(this, "Download failed: " + dlErr, android.widget.Toast.LENGTH_LONG).show();
+                    } else {
+                        attachExternalSubtitle(Uri.fromFile(file));
+                    }
+                });
+            });
+
+            list.addView(row);
+            if (firstFocus == null) firstFocus = row;
+        }
+
+        resDlg[0] = TvPlayerDrawer.showCenterModal(
+                this, "Select Subtitle — " + provider + " (" + results.size() + ")", list, 700);
+        if (firstFocus != null) firstFocus.requestFocus();
+    }
+
+    private String extractSubFormatAndSize(SubtitleOnlineHelper.SubResult item) {
+        String raw = ((item.title != null ? item.title : "") + " " + (item.url != null ? item.url : ""))
+                .toLowerCase(java.util.Locale.US);
+        String fmt = "SRT";
+        if (raw.contains(".ass") || raw.contains("[ass]") || raw.contains(" ass")) fmt = "ASS";
+        else if (raw.contains(".ssa") || raw.contains("[ssa]") || raw.contains(" ssa")) fmt = "SSA";
+        else if (raw.contains(".pgs") || raw.contains(".sup") || raw.contains("pgs")) fmt = "PGS";
+        else if (raw.contains(".vtt") || raw.contains("vtt")) fmt = "VTT";
+        else if (raw.contains(".sub") || raw.contains(".idx")) fmt = "SUB";
+
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?\\s*(?:kb|mb|b))",
+                java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw);
+        if (m.find()) {
+            return fmt + " • " + m.group(1).toUpperCase(java.util.Locale.US);
+        }
+        return fmt;
+    }
+    
     private void attachExternalSubtitle(Uri subUri) {
         if (player == null || player.getCurrentMediaItem() == null) return;
         long pos = player.getCurrentPosition();
