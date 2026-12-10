@@ -3664,14 +3664,16 @@ private void restoreSavedAudioTrack() {
 
     private void showAudioDelayDialog() {
         final long initialSubDelay = subtitleDelayMs;
+        final float d = getResources().getDisplayMetrics().density;
 
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(40, 30, 40, 20);
+        layout.setPadding((int) (8 * d), (int) (8 * d), (int) (8 * d), (int) (8 * d));
 
-        // --- Audio Delay ---
         TextView audioStatus = new TextView(this);
-        audioStatus.setTextSize(17);
+        audioStatus.setTextSize(16);
+        audioStatus.setTextColor(Color.WHITE);
+        audioStatus.setTypeface(Typeface.DEFAULT_BOLD);
         audioStatus.setGravity(Gravity.CENTER);
         audioStatus.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
         layout.addView(audioStatus);
@@ -3679,26 +3681,23 @@ private void restoreSavedAudioTrack() {
         LinearLayout audioRow = new LinearLayout(this);
         audioRow.setOrientation(LinearLayout.HORIZONTAL);
         audioRow.setGravity(Gravity.CENTER);
-        audioRow.setPadding(0, 12, 0, 24);
+        audioRow.setPadding(0, (int) (10 * d), 0, (int) (20 * d));
 
-        Button aMinus = new Button(this);
-        aMinus.setText("-50 ms");
+        TextView aMinus = makeSoundChip("-50 ms", d);
         aMinus.setOnClickListener(v -> {
             audioDelayMs -= 50;
             audioStatus.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
             saveVideoSyncDelays();
         });
 
-        Button aReset = new Button(this);
-        aReset.setText("Reset");
+        TextView aReset = makeSoundChip("Reset", d);
         aReset.setOnClickListener(v -> {
             audioDelayMs = 0;
             audioStatus.setText("Audio Delay: 0 ms");
             saveVideoSyncDelays();
         });
 
-        Button aPlus = new Button(this);
-        aPlus.setText("+50 ms");
+        TextView aPlus = makeSoundChip("+50 ms", d);
         aPlus.setOnClickListener(v -> {
             audioDelayMs += 50;
             audioStatus.setText("Audio Delay: " + (audioDelayMs > 0 ? "+" : "") + audioDelayMs + " ms");
@@ -3710,9 +3709,10 @@ private void restoreSavedAudioTrack() {
         audioRow.addView(aPlus);
         layout.addView(audioRow);
 
-        // --- Subtitle Delay ---
         TextView subStatus = new TextView(this);
-        subStatus.setTextSize(17);
+        subStatus.setTextSize(16);
+        subStatus.setTextColor(Color.WHITE);
+        subStatus.setTypeface(Typeface.DEFAULT_BOLD);
         subStatus.setGravity(Gravity.CENTER);
         subStatus.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
         layout.addView(subStatus);
@@ -3720,26 +3720,23 @@ private void restoreSavedAudioTrack() {
         LinearLayout subRow = new LinearLayout(this);
         subRow.setOrientation(LinearLayout.HORIZONTAL);
         subRow.setGravity(Gravity.CENTER);
-        subRow.setPadding(0, 12, 0, 0);
+        subRow.setPadding(0, (int) (10 * d), 0, 0);
 
-        Button sMinus = new Button(this);
-        sMinus.setText("-100 ms");
+        TextView sMinus = makeSoundChip("-100 ms", d);
         sMinus.setOnClickListener(v -> {
             subtitleDelayMs -= 100;
             subStatus.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
             saveVideoSyncDelays();
         });
 
-        Button sReset = new Button(this);
-        sReset.setText("Reset");
+        TextView sReset = makeSoundChip("Reset", d);
         sReset.setOnClickListener(v -> {
             subtitleDelayMs = 0;
             subStatus.setText("Subtitle Delay: 0 ms");
             saveVideoSyncDelays();
         });
 
-        Button sPlus = new Button(this);
-        sPlus.setText("+100 ms");
+        TextView sPlus = makeSoundChip("+100 ms", d);
         sPlus.setOnClickListener(v -> {
             subtitleDelayMs += 100;
             subStatus.setText("Subtitle Delay: " + (subtitleDelayMs > 0 ? "+" : "") + subtitleDelayMs + " ms");
@@ -3751,13 +3748,13 @@ private void restoreSavedAudioTrack() {
         subRow.addView(sPlus);
         layout.addView(subRow);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Audio & Subtitle Sync")
-                .setView(layout)
-                .setPositiveButton("Done", null)
-                .create();
-
-        dialog.setOnDismissListener(d -> {
+        TvPlayerDrawer.showCustomView(this, "Audio & Subtitle Sync", layout, "Reset Both", () -> {
+            audioDelayMs = 0;
+            subtitleDelayMs = 0;
+            audioStatus.setText("Audio Delay: 0 ms");
+            subStatus.setText("Subtitle Delay: 0 ms");
+            saveVideoSyncDelays();
+        }, () -> {
             saveVideoSyncDelays();
             if (subtitleDelayMs != initialSubDelay && haveMedia && player != null) {
                 saveVideoAudioPreference(true);
@@ -3778,16 +3775,12 @@ private void restoreSavedAudioTrack() {
                 }
                 initializePlayer();
                 if (player != null) {
-                    if (resumePos > 0) {
-                        player.seekTo(resumePos);
-                    }
-                    if (wasPlaying) {
-                        player.play();
-                    }
+                    if (resumePos > 0) player.seekTo(resumePos);
+                    if (wasPlaying) player.play();
                 }
             }
         });
-        dialog.show();
+        aMinus.requestFocus();
     }
 
     private boolean isAudioUri(Uri uri) {
@@ -3870,85 +3863,94 @@ private void restoreSavedAudioTrack() {
             android.widget.Toast.makeText(this, "No chapters found in this file", android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] labels = new String[activeChapters.size()];
+        long curPos = player != null ? player.getCurrentPosition() : -1L;
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
         for (int i = 0; i < activeChapters.size(); i++) {
             ChapterHelper.ChapterItem c = activeChapters.get(i);
-            labels[i] = formatTime(c.startMs) + "  -  " + c.title;
+            long nextStart = (i + 1 < activeChapters.size()) ? activeChapters.get(i + 1).startMs : Long.MAX_VALUE;
+            boolean isCurrent = curPos >= c.startMs && curPos < nextStart;
+            rows.add(new TvPlayerDrawer.RowItem(c.title, formatTime(c.startMs), isCurrent, () -> {
+                if (player != null) player.seekTo(c.startMs);
+            }));
         }
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Chapters")
-                .setItems(labels, (d, which) -> {
-                    if (player != null) {
-                        player.seekTo(activeChapters.get(which).startMs);
-                    }
-                })
-                .show();
+        TvPlayerDrawer.show(this, "Chapters", rows);
     }
-
+    
     private void showSubtitleSourceDialog() {
         String secLang = SubtitleOnlineHelper.getSecondaryLangName(this);
-        String[] options = {
-                "Search Online - OpenSubtitles (No API Key)",
-                "Search Online - SubDL (Needs API key)",
-                "Secondary Language: " + secLang,
-                "Set SubDL API Key"
-        };
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Online Subtitle Search")
-                .setItems(options, (d, which) -> {
-                    if (which == 0) {
-                        showOnlineSubSearchDialog(false);
-                    } else if (which == 1) {
-                        showOnlineSubSearchDialog(true);
-                    } else if (which == 2) {
-                        showSecondaryLangDialog();
-                    } else if (which == 3) {
-                        showSubdlKeyDialog();
-                    }
-                })
-                .show();
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Search Online — OpenSubtitles",
+                "No API key required",
+                false,
+                () -> showOnlineSubSearchDialog(false)));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Search Online — SubDL",
+                "Requires SubDL API key",
+                false,
+                () -> showOnlineSubSearchDialog(true)));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Secondary Language",
+                secLang,
+                false,
+                this::showSecondaryLangDialog));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Set SubDL API Key",
+                SubtitleOnlineHelper.getApiKey(this).isEmpty() ? "Not set" : "API key saved",
+                false,
+                this::showSubdlKeyDialog));
+        TvPlayerDrawer.show(this, "Online Subtitle Search", rows);
+    }
+    
+    private void showDefaultLanguagesDialog() {
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
+        rows.add(new TvPlayerDrawer.RowItem("1st Audio Language",
+                TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio1(this)], false,
+                () -> showLangPickerDrawer("1st Audio Language", 0)));
+        rows.add(new TvPlayerDrawer.RowItem("2nd Audio Language",
+                TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio2(this)], false,
+                () -> showLangPickerDrawer("2nd Audio Language", 1)));
+        rows.add(new TvPlayerDrawer.RowItem("1st Subtitle Language",
+                TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub1(this)], false,
+                () -> showLangPickerDrawer("1st Subtitle Language", 2)));
+        rows.add(new TvPlayerDrawer.RowItem("2nd Subtitle Language",
+                TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub2(this)], false,
+                () -> showLangPickerDrawer("2nd Subtitle Language", 3)));
+        rows.add(new TvPlayerDrawer.RowItem("Subtitle SDH Mode",
+                TrackPrefHelper.SUB_SDH_MODES[TrackPrefHelper.getSdhMode(this)], false, () -> {
+            java.util.List<TvPlayerDrawer.RowItem> sdhRows = new java.util.ArrayList<>();
+            int curSdh = TrackPrefHelper.getSdhMode(this);
+            for (int i = 0; i < TrackPrefHelper.SUB_SDH_MODES.length; i++) {
+                final int idx = i;
+                sdhRows.add(new TvPlayerDrawer.RowItem(TrackPrefHelper.SUB_SDH_MODES[i], null, i == curSdh, () -> {
+                    TrackPrefHelper.setSdhMode(this, idx);
+                    TrackPrefHelper.applyToPlayer(this, player);
+                    showDefaultLanguagesDialog();
+                }));
+            }
+            TvPlayerDrawer.show(this, "Subtitle SDH Mode", sdhRows);
+        }));
+        TvPlayerDrawer.show(this, "Default Languages", rows);
     }
 
-    private void showDefaultLanguagesDialog() {
-        String[] items = {
-                "1st Audio: " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio1(this)],
-                "2nd Audio: " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio2(this)],
-                "1st Subtitle: " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub1(this)],
-                "2nd Subtitle: " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub2(this)],
-                "SDH Mode: " + TrackPrefHelper.SUB_SDH_MODES[TrackPrefHelper.getSdhMode(this)]
-        };
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Default Audio & Subtitle Languages")
-                .setItems(items, (d, which) -> {
-                    if (which == 4) {
-                        new android.app.AlertDialog.Builder(this)
-                                .setTitle("Subtitle SDH Mode")
-                                .setSingleChoiceItems(TrackPrefHelper.SUB_SDH_MODES, TrackPrefHelper.getSdhMode(this), (d2, m) -> {
-                                    TrackPrefHelper.setSdhMode(this, m);
-                                    TrackPrefHelper.applyToPlayer(this, player);
-                                    d2.dismiss();
-                                    showDefaultLanguagesDialog();
-                                }).show();
-                    } else {
-                        int cur = which == 0 ? TrackPrefHelper.getAudio1(this)
-                                : which == 1 ? TrackPrefHelper.getAudio2(this)
-                                : which == 2 ? TrackPrefHelper.getSub1(this)
-                                : TrackPrefHelper.getSub2(this);
-                        new android.app.AlertDialog.Builder(this)
-                                .setTitle(items[which].split(":")[0])
-                                .setSingleChoiceItems(TrackPrefHelper.LANG_LABELS, cur, (d2, idx) -> {
-                                    if (which == 0) TrackPrefHelper.setAudio1(this, idx);
-                                    else if (which == 1) TrackPrefHelper.setAudio2(this, idx);
-                                    else if (which == 2) TrackPrefHelper.setSub1(this, idx);
-                                    else TrackPrefHelper.setSub2(this, idx);
-                                    TrackPrefHelper.applyToPlayer(this, player);
-                                    d2.dismiss();
-                                    showDefaultLanguagesDialog();
-                                }).show();
-                    }
-                })
-                .setPositiveButton("Done", null)
-                .show();
+    private void showLangPickerDrawer(String title, int slot) {
+        int cur = slot == 0 ? TrackPrefHelper.getAudio1(this)
+                : slot == 1 ? TrackPrefHelper.getAudio2(this)
+                : slot == 2 ? TrackPrefHelper.getSub1(this)
+                : TrackPrefHelper.getSub2(this);
+        java.util.List<TvPlayerDrawer.RowItem> rows = new java.util.ArrayList<>();
+        for (int i = 0; i < TrackPrefHelper.LANG_LABELS.length; i++) {
+            final int idx = i;
+            rows.add(new TvPlayerDrawer.RowItem(TrackPrefHelper.LANG_LABELS[i], null, i == cur, () -> {
+                if (slot == 0) TrackPrefHelper.setAudio1(this, idx);
+                else if (slot == 1) TrackPrefHelper.setAudio2(this, idx);
+                else if (slot == 2) TrackPrefHelper.setSub1(this, idx);
+                else TrackPrefHelper.setSub2(this, idx);
+                TrackPrefHelper.applyToPlayer(this, player);
+                showDefaultLanguagesDialog();
+            }));
+        }
+        TvPlayerDrawer.show(this, title, rows);
     }
     
     private void showSecondaryLangDialog() {
@@ -4004,19 +4006,21 @@ private void restoreSavedAudioTrack() {
                         }
                         String[] items = new String[results.size()];
                         for (int i = 0; i < results.size(); i++) items[i] = results.get(i).title;
-                        new android.app.AlertDialog.Builder(this)
-                                .setTitle("Select Subtitle (" + provider + ")")
-                                .setItems(items, (d2, idx) -> {
-                                    android.widget.Toast.makeText(this, "Downloading...", android.widget.Toast.LENGTH_SHORT).show();
-                                    SubtitleOnlineHelper.downloadAndExtract(this, results.get(idx), (file, dlErr) -> {
-                                        if (dlErr != null || file == null) {
-                                            android.widget.Toast.makeText(this, "Download failed: " + dlErr, android.widget.Toast.LENGTH_LONG).show();
-                                        } else {
-                                            attachExternalSubtitle(Uri.fromFile(file));
-                                        }
-                                    });
-                                })
-                                .show();
+                        java.util.List<TvPlayerDrawer.RowItem> subRows = new java.util.ArrayList<>();
+                        for (int i = 0; i < results.size(); i++) {
+                            final int idx = i;
+                            subRows.add(new TvPlayerDrawer.RowItem(results.get(i).title, provider, false, () -> {
+                                android.widget.Toast.makeText(this, "Downloading...", android.widget.Toast.LENGTH_SHORT).show();
+                                SubtitleOnlineHelper.downloadAndExtract(this, results.get(idx), (file, dlErr) -> {
+                                    if (dlErr != null || file == null) {
+                                        android.widget.Toast.makeText(this, "Download failed: " + dlErr, android.widget.Toast.LENGTH_LONG).show();
+                                    } else {
+                                        attachExternalSubtitle(Uri.fromFile(file));
+                                    }
+                                });
+                            }));
+                        }
+                        TvPlayerDrawer.show(this, "Select Subtitle (" + provider + ")", subRows);
                     };
 
                     if (useSubdl) {
