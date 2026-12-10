@@ -172,6 +172,7 @@ public class TvHomeActivity extends Activity {
         startLanScan();
         showTab(TAB_HOME);
         navHome.requestFocus();
+        checkFirstLaunchLanguageSetup();
     }
 
     private void applyLayoutManager(boolean allowGrid) {
@@ -877,4 +878,130 @@ public class TvHomeActivity extends Activity {
             }
         }
     }
+
+    private static final String KEY_FIRST_LANG_SETUP = "first_lang_setup_done";
+
+    private void checkFirstLaunchLanguageSetup() {
+        android.content.SharedPreferences sp = getSharedPreferences(PREF_HOME, MODE_PRIVATE);
+        if (sp.getBoolean(KEY_FIRST_LANG_SETUP, false)) return;
+        sp.edit().putBoolean(KEY_FIRST_LANG_SETUP, true).apply();
+        showFirstLaunchLangModal();
+    }
+
+    private void showFirstLaunchLangModal() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView hint = new TextView(this);
+        hint.setText("Choose your preferred audio & subtitle languages (you can change these anytime in Player Settings):");
+        hint.setTextColor(Color.parseColor("#B0BEC5"));
+        hint.setTextSize(13);
+        hint.setPadding(dp(4), 0, dp(4), dp(12));
+        box.addView(hint);
+
+        final android.app.Dialog[] dlgHolder = new android.app.Dialog[1];
+        String[] labels = {
+                "1st Audio Language:  " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio1(this)],
+                "2nd Audio Language:  " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getAudio2(this)],
+                "1st Subtitle Language:  " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub1(this)],
+                "2nd Subtitle Language:  " + TrackPrefHelper.LANG_LABELS[TrackPrefHelper.getSub2(this)],
+                "Subtitle SDH Mode:  " + TrackPrefHelper.SUB_SDH_MODES[TrackPrefHelper.getSdhMode(this)]
+        };
+
+        View firstBtn = null;
+        for (int i = 0; i < labels.length; i++) {
+            final int slot = i;
+            TextView row = new TextView(this);
+            row.setText(labels[i]);
+            row.setTextColor(Color.WHITE);
+            row.setTextSize(15);
+            row.setBackgroundResource(R.drawable.tv_card_bg);
+            row.setPadding(dp(16), dp(12), dp(16), dp(12));
+            row.setFocusable(true);
+            row.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(8);
+            row.setLayoutParams(lp);
+            row.setOnClickListener(v -> {
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                showFirstLaunchSlotPicker(slot);
+            });
+            box.addView(row);
+            if (firstBtn == null) firstBtn = row;
+        }
+
+        TextView btnDone = new TextView(this);
+        btnDone.setText("Done & Continue");
+        btnDone.setTextColor(Color.parseColor("#0B0E14"));
+        btnDone.setTextSize(14);
+        btnDone.setTypeface(Typeface.DEFAULT_BOLD);
+        btnDone.setGravity(Gravity.CENTER);
+        btnDone.setBackgroundResource(R.drawable.tv_pill_cyan);
+        btnDone.setPadding(dp(18), dp(11), dp(18), dp(11));
+        btnDone.setFocusable(true);
+        btnDone.setClickable(true);
+        LinearLayout.LayoutParams doneLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        doneLp.topMargin = dp(8);
+        btnDone.setLayoutParams(doneLp);
+        btnDone.setOnClickListener(v -> {
+            if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+        });
+        box.addView(btnDone);
+
+        dlgHolder[0] = TvPlayerDrawer.showCenterModal(this, "Default Languages Setup", box, 560);
+        if (firstBtn != null) firstBtn.requestFocus();
+    }
+
+    private void showFirstLaunchSlotPicker(int slot) {
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final android.app.Dialog[] pickerDlg = new android.app.Dialog[1];
+
+        String[] choices = (slot == 4) ? TrackPrefHelper.SUB_SDH_MODES : TrackPrefHelper.LANG_LABELS;
+        int cur = slot == 0 ? TrackPrefHelper.getAudio1(this)
+                : slot == 1 ? TrackPrefHelper.getAudio2(this)
+                : slot == 2 ? TrackPrefHelper.getSub1(this)
+                : slot == 3 ? TrackPrefHelper.getSub2(this)
+                : TrackPrefHelper.getSdhMode(this);
+
+        View focusTarget = null;
+        for (int i = 0; i < choices.length; i++) {
+            final int idx = i;
+            TextView item = new TextView(this);
+            item.setText(choices[i] + (i == cur ? "  ✓" : ""));
+            item.setTextColor(i == cur ? OsdBadgeHelper.COLOR_CYAN : Color.WHITE);
+            item.setTextSize(15);
+            if (i == cur) item.setTypeface(Typeface.DEFAULT_BOLD);
+            item.setBackgroundResource(R.drawable.tv_card_bg);
+            item.setPadding(dp(16), dp(11), dp(16), dp(11));
+            item.setFocusable(true);
+            item.setClickable(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(6);
+            item.setLayoutParams(lp);
+            item.setOnClickListener(v -> {
+                if (slot == 0) TrackPrefHelper.setAudio1(this, idx);
+                else if (slot == 1) TrackPrefHelper.setAudio2(this, idx);
+                else if (slot == 2) TrackPrefHelper.setSub1(this, idx);
+                else if (slot == 3) TrackPrefHelper.setSub2(this, idx);
+                else TrackPrefHelper.setSdhMode(this, idx);
+                if (pickerDlg[0] != null) pickerDlg[0].dismiss();
+                showFirstLaunchLangModal();
+            });
+            list.addView(item);
+            if (i == cur) focusTarget = item;
+        }
+
+        String title = slot == 0 ? "1st Audio Language"
+                : slot == 1 ? "2nd Audio Language"
+                : slot == 2 ? "1st Subtitle Language"
+                : slot == 3 ? "2nd Subtitle Language"
+                : "Subtitle SDH Mode";
+        pickerDlg[0] = TvPlayerDrawer.showCenterModal(this, title, list, 480);
+        if (focusTarget != null) focusTarget.requestFocus();
+    }
+    
 }
