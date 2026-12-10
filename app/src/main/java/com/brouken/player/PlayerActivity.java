@@ -1030,7 +1030,7 @@ public class PlayerActivity extends Activity {
         spinner.setIndeterminate(true);
         spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#00E5FF")));
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams((int) (26 * dBuf), (int) (26 * dBuf));
-        spLp.marginEnd = (int) (12 * dBuf);
+        spLp.setMarginEnd((int) (12 * dBuf));
         spinner.setLayoutParams(spLp);
         bufferOverlay.addView(spinner);
 
@@ -4435,7 +4435,7 @@ private void restoreSavedAudioTrack() {
             tvTitle.setMaxLines(2);
             tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            tLp.marginEnd = (int) (12 * d);
+            tLp.setMarginEnd((int) (12 * d));
             tvTitle.setLayoutParams(tLp);
             row.addView(tvTitle);
 
