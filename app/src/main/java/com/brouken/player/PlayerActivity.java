@@ -4444,7 +4444,7 @@ private void restoreSavedAudioTrack() {
             if (!meta.isEmpty()) {
                 TextView badge = new TextView(this);
                 badge.setText(meta);
-                badge.setTextColor(android.graphics.Color.parseColor("#00E5FF");
+                badge.setTextColor(android.graphics.Color.parseColor("#00E5FF"));
                 badge.setTextSize(11);
                 badge.setTypeface(Typeface.DEFAULT_BOLD);
                 badge.setBackgroundResource(R.drawable.tv_rail_bg);
