@@ -391,6 +391,35 @@ public class PlayerActivity extends Activity {
          android.widget.Toast.makeText(this, uri != null ? "External subtitle attached" : "External subtitle cleared", android.widget.Toast.LENGTH_SHORT).show();
      }
     
+    private LinearLayout bufferOverlay;
+    private TextView bufferTextView;
+    private long bufferStartRxBytes = 0L;
+    private long bufferLastRxBytes = 0L;
+    private long bufferLastTickMs = 0L;
+    private final Handler bufferUiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable bufferTickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (bufferOverlay == null || bufferOverlay.getVisibility() != View.VISIBLE) return;
+            long now = android.os.SystemClock.elapsedRealtime();
+            long curRx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
+            if (curRx < 0) curRx = 0;
+            long totalBytes = Math.max(0L, curRx - bufferStartRxBytes);
+            long deltaBytes = Math.max(0L, curRx - bufferLastRxBytes);
+            long deltaMs = Math.max(1L, now - bufferLastTickMs);
+
+            double loadedMb = totalBytes / (1024.0 * 1024.0);
+            double speedMbps = (deltaBytes / (1024.0 * 1024.0)) / (deltaMs / 1000.0);
+
+            bufferTextView.setText(String.format(java.util.Locale.US,
+                    "Buffering...  %.2f MB  (%.1f MB/s)", loadedMb, speedMbps));
+
+            bufferLastRxBytes = curRx;
+            bufferLastTickMs = now;
+            bufferUiHandler.postDelayed(this, 350);
+        }
+    };
+    
     private long subtitleDelayMs = 0;
     private ImageButton exoSettings;
     private ImageButton exoPlayPause;
@@ -987,6 +1016,37 @@ public class PlayerActivity extends Activity {
         lp.setMargins(0, 0, 48, 150);
         addContentView(btnSkipChapter, lp);
         btnSkipChapter.bringToFront();
+
+        float dBuf = getResources().getDisplayMetrics().density;
+        bufferOverlay = new LinearLayout(this);
+        bufferOverlay.setOrientation(LinearLayout.HORIZONTAL);
+        bufferOverlay.setGravity(Gravity.CENTER_VERTICAL);
+        bufferOverlay.setBackgroundResource(R.drawable.tv_drawer_bg);
+        bufferOverlay.setPadding((int) (20 * dBuf), (int) (12 * dBuf), (int) (22 * dBuf), (int) (12 * dBuf));
+        bufferOverlay.setElevation(120f);
+        bufferOverlay.setVisibility(View.GONE);
+
+        android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
+        spinner.setIndeterminate(true);
+        spinner.getIndeterminateDrawable().setColorFilter(
+                OsdBadgeHelper.COLOR_CYAN, android.graphics.PorterDuff.Mode.SRC_IN);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams((int) (26 * dBuf), (int) (26 * dBuf));
+        spLp.marginEnd = (int) (12 * dBuf);
+        spinner.setLayoutParams(spLp);
+        bufferOverlay.addView(spinner);
+
+        bufferTextView = new TextView(this);
+        bufferTextView.setTextColor(Color.WHITE);
+        bufferTextView.setTextSize(14);
+        bufferTextView.setTypeface(Typeface.DEFAULT_BOLD);
+        bufferTextView.setText("Buffering...  0.00 MB");
+        bufferOverlay.addView(bufferTextView);
+
+        android.widget.FrameLayout.LayoutParams bufLp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER);
+        addContentView(bufferOverlay, bufLp);
         
         final HorizontalScrollView horizontalScrollView = (HorizontalScrollView) getLayoutInflater().inflate(R.layout.controls, null);
         final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
@@ -2347,7 +2407,9 @@ private void restoreSavedAudioTrack() {
             }
             return;
         }
-
+        if (bufferUiHandler != null) bufferUiHandler.removeCallbacks(bufferTickRunnable);
+        if (bufferOverlay != null) bufferOverlay.setVisibility(View.GONE);
+        
         saveVideoResumePosition();
         
         releasePlayer(true);
@@ -2364,6 +2426,7 @@ private void restoreSavedAudioTrack() {
 
         skipHandler.removeCallbacks(chapterMonitorRunnable);
         skipHandler.removeCallbacks(hideSkipRunnable);
+        skipHandler.removeCallbacks(frameStallWatchdog);
         if (btnSkipChapter != null) btnSkipChapter.setVisibility(View.GONE);
         
         if (player != null) {
@@ -2385,6 +2448,7 @@ private void restoreSavedAudioTrack() {
         }
         titleView.setVisibility(View.GONE);
         updateButtons(false);
+        hideBufferSpinner();
     }
 
     private class PlayerListener implements Player.Listener {
@@ -2600,53 +2664,98 @@ private void restoreSavedAudioTrack() {
         private long lastWatchdogPos = -1L;
         private int stallTicks = 0;
         private int bufferingTicks = 0;
+        private void showBufferSpinner() {
+            if (bufferOverlay == null || bufferOverlay.getVisibility() == View.VISIBLE) return;
+            long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
+            bufferStartRxBytes = Math.max(0L, rx);
+            bufferLastRxBytes = bufferStartRxBytes;
+            bufferLastTickMs = android.os.SystemClock.elapsedRealtime();
+            bufferTextView.setText("Buffering...  0.00 MB");
+            bufferOverlay.setVisibility(View.VISIBLE);
+            bufferUiHandler.removeCallbacks(bufferTickRunnable);
+            bufferUiHandler.postDelayed(bufferTickRunnable, 350);
+        }
+    
+        private void hideBufferSpinner() {
+            if (bufferUiHandler != null) bufferUiHandler.removeCallbacks(bufferTickRunnable);
+            if (bufferOverlay != null && bufferOverlay.getVisibility() == View.VISIBLE) {
+                bufferOverlay.setVisibility(View.GONE);
+            }
+        }
         private final Runnable frameStallWatchdog = new Runnable() {
-             @Override
-               public void run() {
-                   if (player != null && haveMedia && !isResumeDialogOpen && player.getPlayWhenReady()) {
-                       int st = player.getPlaybackState();
-                       long cur = player.getCurrentPosition();
-                       if (st == Player.STATE_READY) {
-                           bufferingTicks = 0;
-                           if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
-                               stallTicks++;
-                               if (stallTicks >= 2) {
-                                   stallTicks = 0;
-                                   lastWatchdogPos = -1L;
-                                   player.seekTo(cur + 500);
-                                   player.play();
-                               }
-                           } else {
-                               stallTicks = 0;
-                               lastWatchdogPos = cur;
-                           }
-                       } else if (st == Player.STATE_BUFFERING) {
-                           stallTicks = 0;
-                           bufferingTicks++;
-                           if (bufferingTicks >= 10) {
-                               bufferingTicks = 0;
-                               player.seekTo(cur);
-                               player.play();
-                           }
-                       } else {
-                           stallTicks = 0;
-                           bufferingTicks = 0;
-                           lastWatchdogPos = -1L;
-                       }
-                   } else {
-                       stallTicks = 0;
-                       bufferingTicks = 0;
-                       lastWatchdogPos = -1L;
-                   }
-                   if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
-                       skipHandler.postDelayed(this, 1500);
-                   }
-               }
-           };
+            @Override
+            public void run() {
+                if (player != null && haveMedia && !isResumeDialogOpen && player.getPlayWhenReady()) {
+                    int st = player.getPlaybackState();
+                    long cur = player.getCurrentPosition();
+                    if (st == Player.STATE_READY) {
+                        bufferingTicks = 0;
+                        if (lastWatchdogPos >= 0 && cur == lastWatchdogPos) {
+                            stallTicks++;
+                            showBufferSpinner();
+                            if (stallTicks >= 2) {
+                                stallTicks = 0;
+                                lastWatchdogPos = -1L;
+                                player.seekTo(cur + 500);
+                                player.play();
+                            }
+                        } else {
+                            stallTicks = 0;
+                            lastWatchdogPos = cur;
+                            hideBufferSpinner();
+                        }
+                    } else if (st == Player.STATE_BUFFERING) {
+                        stallTicks = 0;
+                        showBufferSpinner();
+                        bufferingTicks++;
+                        if (bufferingTicks >= 10) {
+                            bufferingTicks = 0;
+                            player.seekTo(cur);
+                            player.play();
+                        }
+                    } else {
+                        stallTicks = 0;
+                        bufferingTicks = 0;
+                        lastWatchdogPos = -1L;
+                        hideBufferSpinner();
+                    }
+                } else {
+                    stallTicks = 0;
+                    bufferingTicks = 0;
+                    lastWatchdogPos = -1L;
+                    hideBufferSpinner();
+                }
+                if (player != null && player.getPlaybackState() != Player.STATE_ENDED) {
+                    skipHandler.postDelayed(this, 1500);
+                }
+            }
+        };
         
         @SuppressLint("SourceLockedOrientationActivity")
         @Override
         public void onPlaybackStateChanged(int state) {
+            if (state == Player.STATE_BUFFERING && haveMedia) {
+                showBufferSpinner();
+            } else {
+                hideBufferSpinner();
+            }
+            if (state == Player.STATE_BUFFERING && haveMedia) {
+                if (bufferOverlay != null && bufferOverlay.getVisibility() != View.VISIBLE) {
+                    long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
+                    bufferStartRxBytes = Math.max(0L, rx);
+                    bufferLastRxBytes = bufferStartRxBytes;
+                    bufferLastTickMs = android.os.SystemClock.elapsedRealtime();
+                    bufferTextView.setText("Buffering...  0.00 MB");
+                    bufferOverlay.setVisibility(View.VISIBLE);
+                    bufferUiHandler.removeCallbacks(bufferTickRunnable);
+                    bufferUiHandler.postDelayed(bufferTickRunnable, 350);
+                }
+            } else {
+                if (bufferOverlay != null && bufferOverlay.getVisibility() == View.VISIBLE) {
+                    bufferUiHandler.removeCallbacks(bufferTickRunnable);
+                    bufferOverlay.setVisibility(View.GONE);
+                }
+            }
             if (state == androidx.media3.common.Player.STATE_READY) {
                 checkAndShowVideoResumeDialog();
                 skipHandler.removeCallbacks(frameStallWatchdog);
