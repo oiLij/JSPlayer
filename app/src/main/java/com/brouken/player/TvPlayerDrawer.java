@@ -170,7 +170,7 @@ public class TvPlayerDrawer {
             w.setAttributes(lp);
         }
 
-        final View targetFocus = selectedFocus != null ? selectedFocus : firstFocus;
+        final View targetFocplayeractus = selectedFocus != null ? selectedFocus : firstFocus;
         dialog.setOnShowListener(d -> {
             if (targetFocus != null) targetFocus.requestFocus();
         });
@@ -240,6 +240,50 @@ public class TvPlayerDrawer {
         }
         if (onDismiss != null) {
             dialog.setOnDismissListener(d -> onDismiss.run());
+        }
+        dialog.show();
+        return dialog;
+    }
+
+    public static Dialog showCenterModal(Context ctx, String headerTitle, View customContent, int widthDp) {
+        Dialog dialog = new Dialog(ctx);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout root = new LinearLayout(ctx);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.tv_drawer_bg);
+        root.setPadding(dp(ctx, 22), dp(ctx, 20), dp(ctx, 22), dp(ctx, 20));
+
+        TextView header = new TextView(ctx);
+        header.setText(headerTitle);
+        header.setTextColor(Color.WHITE);
+        header.setTextSize(19);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setPadding(dp(ctx, 4), 0, dp(ctx, 4), dp(ctx, 12));
+        root.addView(header);
+
+        View topLine = new View(ctx);
+        topLine.setBackgroundColor(Color.parseColor("#26FFFFFF"));
+        LinearLayout.LayoutParams lineLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 1));
+        lineLp.bottomMargin = dp(ctx, 14);
+        topLine.setLayoutParams(lineLp);
+        root.addView(topLine);
+
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(customContent);
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        dialog.setContentView(root);
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.CENTER;
+            int maxW = (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.88f);
+            lp.width = Math.min(dp(ctx, widthDp), maxW);
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
         }
         dialog.show();
         return dialog;
