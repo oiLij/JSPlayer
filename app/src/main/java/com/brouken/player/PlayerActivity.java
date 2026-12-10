@@ -396,7 +396,7 @@ public class PlayerActivity extends Activity {
     private long bufferStartRxBytes = 0L;
     private long bufferLastRxBytes = 0L;
     private long bufferLastTickMs = 0L;
-    private final Handler bufferUiHandler = new Handler(Looper.getMainLooper());
+    private final android.os.Handler bufferUiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable bufferTickRunnable = new Runnable() {
         @Override
         public void run() {
@@ -1029,7 +1029,6 @@ public class PlayerActivity extends Activity {
         android.widget.ProgressBar spinner = new android.widget.ProgressBar(this);
         spinner.setIndeterminate(true);
         spinner.getIndeterminateDrawable().setColorFilter(
-                OsdBadgeHelper.COLOR_CYAN, android.graphics.PorterDuff.Mode.SRC_IN);
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams((int) (26 * dBuf), (int) (26 * dBuf));
         spLp.marginEnd = (int) (12 * dBuf);
         spinner.setLayoutParams(spLp);
@@ -2415,6 +2414,25 @@ private void restoreSavedAudioTrack() {
         releasePlayer(true);
     }
 
+    private void showBufferSpinner() {
+            if (bufferOverlay == null || bufferOverlay.getVisibility() == View.VISIBLE) return;
+            long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
+            bufferStartRxBytes = Math.max(0L, rx);
+            bufferLastRxBytes = bufferStartRxBytes;
+            bufferLastTickMs = android.os.SystemClock.elapsedRealtime();
+            bufferTextView.setText("Buffering...  0.00 MB");
+            bufferOverlay.setVisibility(View.VISIBLE);
+            bufferUiHandler.removeCallbacks(bufferTickRunnable);
+            bufferUiHandler.postDelayed(bufferTickRunnable, 350);
+        }
+    
+        private void hideBufferSpinner() {
+            if (bufferUiHandler != null) bufferUiHandler.removeCallbacks(bufferTickRunnable);
+            if (bufferOverlay != null && bufferOverlay.getVisibility() == View.VISIBLE) {
+                bufferOverlay.setVisibility(View.GONE);
+            }
+        }
+    
     public void releasePlayer(boolean save) {
         if (save && audioPrefRestoredForCurrentItem
                 && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
@@ -2426,7 +2444,6 @@ private void restoreSavedAudioTrack() {
 
         skipHandler.removeCallbacks(chapterMonitorRunnable);
         skipHandler.removeCallbacks(hideSkipRunnable);
-        skipHandler.removeCallbacks(frameStallWatchdog);
         if (btnSkipChapter != null) btnSkipChapter.setVisibility(View.GONE);
         
         if (player != null) {
@@ -2664,24 +2681,7 @@ private void restoreSavedAudioTrack() {
         private long lastWatchdogPos = -1L;
         private int stallTicks = 0;
         private int bufferingTicks = 0;
-        private void showBufferSpinner() {
-            if (bufferOverlay == null || bufferOverlay.getVisibility() == View.VISIBLE) return;
-            long rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid());
-            bufferStartRxBytes = Math.max(0L, rx);
-            bufferLastRxBytes = bufferStartRxBytes;
-            bufferLastTickMs = android.os.SystemClock.elapsedRealtime();
-            bufferTextView.setText("Buffering...  0.00 MB");
-            bufferOverlay.setVisibility(View.VISIBLE);
-            bufferUiHandler.removeCallbacks(bufferTickRunnable);
-            bufferUiHandler.postDelayed(bufferTickRunnable, 350);
-        }
-    
-        private void hideBufferSpinner() {
-            if (bufferUiHandler != null) bufferUiHandler.removeCallbacks(bufferTickRunnable);
-            if (bufferOverlay != null && bufferOverlay.getVisibility() == View.VISIBLE) {
-                bufferOverlay.setVisibility(View.GONE);
-            }
-        }
+        
         private final Runnable frameStallWatchdog = new Runnable() {
             @Override
             public void run() {
@@ -4423,7 +4423,7 @@ private void restoreSavedAudioTrack() {
             row.setFocusable(true);
             row.setClickable(true);
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
             rLp.bottomMargin = (int) (8 * d);
             row.setLayoutParams(rLp);
 
@@ -4434,7 +4434,7 @@ private void restoreSavedAudioTrack() {
             tvTitle.setTextSize(14);
             tvTitle.setMaxLines(2);
             tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             tLp.marginEnd = (int) (12 * d);
             tvTitle.setLayoutParams(tLp);
             row.addView(tvTitle);
@@ -4474,15 +4474,14 @@ private void restoreSavedAudioTrack() {
     }
 
     private String extractSubFormatAndSize(SubtitleOnlineHelper.SubResult item) {
-        String raw = ((item.title != null ? item.title : "") + " " + (item.url != null ? item.url : ""))
-                .toLowerCase(java.util.Locale.US);
+        String raw = (item.title != null ? item.title : "").toLowerCase(java.util.Locale.US);
         String fmt = "SRT";
         if (raw.contains(".ass") || raw.contains("[ass]") || raw.contains(" ass")) fmt = "ASS";
         else if (raw.contains(".ssa") || raw.contains("[ssa]") || raw.contains(" ssa")) fmt = "SSA";
         else if (raw.contains(".pgs") || raw.contains(".sup") || raw.contains("pgs")) fmt = "PGS";
         else if (raw.contains(".vtt") || raw.contains("vtt")) fmt = "VTT";
         else if (raw.contains(".sub") || raw.contains(".idx")) fmt = "SUB";
-
+    
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?\\s*(?:kb|mb|b))",
                 java.util.regex.Pattern.CASE_INSENSITIVE).matcher(raw);
         if (m.find()) {
