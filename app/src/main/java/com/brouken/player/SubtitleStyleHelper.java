@@ -211,11 +211,9 @@ public class SubtitleStyleHelper {
     public static void showAppearanceDialog(Activity activity, Runnable onLiveUpdate) {
         SharedPreferences p = prefs(activity);
 
-        ScrollView scroll = new ScrollView(activity);
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(36, 24, 36, 20);
-        scroll.addView(root);
 
         TextView posLabel = new TextView(activity);
         posLabel.setTextSize(15);
@@ -285,6 +283,10 @@ public class SubtitleStyleHelper {
         colorRow.addView(textAlphaBtn);
         root.addView(colorRow);
 
+        posLabel.setTextColor(Color.WHITE);
+        sizeLabel.setTextColor(Color.WHITE);
+        fontLabel.setTextColor(Color.WHITE);
+        
         Button bgBtn = new Button(activity);
         root.addView(bgBtn);
 
