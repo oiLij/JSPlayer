@@ -303,6 +303,8 @@ public class TvPlayerDrawer {
             }));
         }
 
+        List<RowItem> trackRows = new ArrayList<>();
+        
         Tracks tracks = player.getCurrentTracks();
         int idx = 1;
         for (Tracks.Group g : tracks.getGroups()) {
@@ -315,17 +317,52 @@ public class TvPlayerDrawer {
                 String sub = buildTrackMeta(f, trackType);
                 boolean selected = !isDisabled && g.isTrackSelected(i);
                 final int trackIndex = i;
-                rows.add(new RowItem(title, sub, selected, () -> {
+                final boolean isEng = isEnglishTrack(f);
+                RowItem row = new RowItem(title, sub, selected, () -> {
                     player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                             .setTrackTypeDisabled(trackType, false)
                             .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), trackIndex))
                             .build());
                     if (onChanged != null) onChanged.run();
-                }));
+                });
+                if (trackType == C.TRACK_TYPE_TEXT && isEng) {
+                    trackRows.add(0, row);
+                } else {
+                    trackRows.add(row);
+                }
                 idx++;
             }
         }
-
+        // Keep multiple English subtitle tracks in their original file order at the top
+        if (trackType == C.TRACK_TYPE_TEXT) {
+            List<RowItem> engFirst = new ArrayList<>();
+            List<RowItem> others = new ArrayList<>();
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSupported(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    String lang = f.language != null ? new Locale(f.language).getDisplayLanguage() : "Track";
+                    String title = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
+                    String sub = buildTrackMeta(f, C.TRACK_TYPE_TEXT);
+                    boolean selected = !isDisabled && g.isTrackSelected(i);
+                    final int trackIndex = i;
+                    RowItem r = new RowItem(title, sub, selected, () -> {
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), trackIndex))
+                                .build());
+                        if (onChanged != null) onChanged.run();
+                    });
+                    if (isEnglishTrack(f)) engFirst.add(r);
+                    else others.add(r);
+                }
+            }
+            rows.addAll(engFirst);
+            rows.addAll(others);
+        } else {
+            rows.addAll(trackRows);
+        }
         if (rows.isEmpty()) {
             rows.add(new RowItem("No tracks available", null, false, null));
         }
@@ -351,6 +388,19 @@ public class TvPlayerDrawer {
         show(ctx, "Playback Speed", rows);
     }
 
+    private static boolean isEnglishTrack(Format f) {
+        if (f.language != null) {
+            String l = f.language.trim().toLowerCase(Locale.US);
+            if (l.equals("en") || l.equals("eng") || l.startsWith("en-") || l.startsWith("en_")) {
+                return true;
+            }
+        }
+        if (f.label != null && f.label.toLowerCase(Locale.US).contains("english")) {
+            return true;
+        }
+        return false;
+    }
+    
     private static String buildTrackMeta(Format f, int trackType) {
         if (trackType == C.TRACK_TYPE_AUDIO) {
             String ch = f.channelCount >= 8 ? "7.1" : (f.channelCount == 6 ? "5.1" : (f.channelCount == 2 ? "2.0" : ""));
