@@ -197,6 +197,8 @@ public class PlayerActivity extends Activity {
     private ImageButton buttonRotation;
     private TextView buttonPassthrough;
     private boolean passthroughEnabled = true;
+    private boolean ptAutoRecoverPending = false;
+    private long lastPtRecoverAttemptMs = 0L;
     private String keptAudioTrackId = null;
     private String keptAudioTrackLang = null;
     private static final int SOUND_LEVEL_OFF = 0;
@@ -2922,11 +2924,12 @@ private void restoreSavedAudioTrack() {
                 final boolean wasPlaying = player != null && player.getPlayWhenReady();
                 final Uri keptExtAudio = externalAudioUri;
                 final Uri keptExtSub = externalSubtitleUri;
+                final boolean shouldRetryPt = (System.currentTimeMillis() - lastPtRecoverAttemptMs) > 15000L;
                 saveCurrentAudioTrack();
                 passthroughEnabled = false;
                 refreshOsdBadges();
                 if (buttonPassthrough != null) buttonPassthrough.setText("PCM");
-                Utils.showText(playerView, "Audio PT failed — switched to PCM", 2000);
+                Utils.showText(playerView, shouldRetryPt ? "Audio PT failed — PCM (retrying PT...)" : "Audio PT failed — switched to PCM", 2000);
                 new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     suppressResumeDialogOnce = true;
@@ -2944,6 +2947,39 @@ private void restoreSavedAudioTrack() {
                     if (player != null) {
                         if (curPos > 0) player.seekTo(curPos);
                         if (wasPlaying) player.play();
+                    }
+                    if (shouldRetryPt) {
+                        ptAutoRecoverPending = true;
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                            if (!ptAutoRecoverPending || isFinishing() || isDestroyed() || player == null || !haveMedia) return;
+                            ptAutoRecoverPending = false;
+                            lastPtRecoverAttemptMs = System.currentTimeMillis();
+                            final long retryPos = player.getCurrentPosition();
+                            final boolean retryPlay = player.getPlayWhenReady();
+                            final Uri rExtAudio = externalAudioUri;
+                            final Uri rExtSub = externalSubtitleUri;
+                            saveCurrentAudioTrack();
+                            passthroughEnabled = true;
+                            refreshOsdBadges();
+                            if (buttonPassthrough != null) buttonPassthrough.setText("PT");
+                            Utils.showText(playerView, "Restoring Audio PT...", 1500);
+                            suppressResumeDialogOnce = true;
+                            releasePlayer(true);
+                            if (rExtAudio != null) {
+                                externalAudioUri = rExtAudio;
+                                externalAudioForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                                selectExternalAudioPending = true;
+                            }
+                            if (rExtSub != null) {
+                                externalSubtitleUri = rExtSub;
+                                externalSubtitleForMediaUri = mPrefs != null ? mPrefs.mediaUri : null;
+                            }
+                            initializePlayer();
+                            if (player != null) {
+                                if (retryPos > 0) player.seekTo(retryPos);
+                                if (retryPlay) player.play();
+                            }
+                        }, 2000);
                     }
                 }, 300);
                 return;
