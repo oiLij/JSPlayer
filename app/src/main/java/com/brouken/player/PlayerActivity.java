@@ -5130,22 +5130,18 @@ private void restoreSavedAudioTrack() {
             audioDelayMs = sp.getLong("delay_" + key, 0L);
         } else {
             String aTrackKey = "delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_AUDIO);
-            audioDelayMs = sp.contains(aTrackKey) ? sp.getLong(aTrackKey, 0L) : sp.getLong("delay_" + key, 0L);
+            audioDelayMs = sp.getLong(aTrackKey, 0L);
         }
 
         if (subSyncAllTracks) {
             subtitleDelayMs = sp.getLong("sub_delay_" + key, 0L);
         } else {
             String sTrackKey = "sub_delay_" + key + "_" + getActiveTrackSyncKey(androidx.media3.common.C.TRACK_TYPE_TEXT);
-            subtitleDelayMs = sp.contains(sTrackKey) ? sp.getLong(sTrackKey, 0L) : sp.getLong("sub_delay_" + key, 0L);
+            subtitleDelayMs = sp.getLong(sTrackKey, 0L);
         }
         updateSyncButtonLabel();
-        android.content.SharedPreferences delaySp = getSharedPreferences("jsplayer_audio_delay", MODE_PRIVATE);
-        audioDelayMs = delaySp.getLong("delay_" + key, 0L);
-        subtitleDelayMs = delaySp.getLong("sub_delay_" + key, 0L);
-        updateSyncButtonLabel();
     }
-
+    
     private boolean audioSyncAllTracks = false;
     private boolean subSyncAllTracks = false;
 
