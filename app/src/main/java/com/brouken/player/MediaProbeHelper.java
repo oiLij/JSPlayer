@@ -105,12 +105,19 @@ public class MediaProbeHelper {
                         if (durMs > 0) durStr = formatDuration(durMs);
 
                         if (bmp == null) {
-                            long seekUs = durMs > 15000 ? Math.min(durMs * 100L, 45_000_000L) : 1_000_000L;
+                            long seekUs = durMs > 20000 ? Math.min(durMs * 150L, 90_000_000L) : 2_000_000L;
                             Bitmap raw = mmr.getFrameAtTime(seekUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
-                            if (raw != null) {
+                            if (raw != null && isMostlyBlack(raw) && durMs > 60000) {
+                                raw.recycle();
+                                raw = mmr.getFrameAtTime(Math.min(durMs * 350L, 240_000_000L),
+                                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+                            }
+                            if (raw != null && !isMostlyBlack(raw)) {
                                 bmp = scaleThumb(raw, 320, 180);
                                 if (bmp != raw) raw.recycle();
                                 saveDiskThumb(appCtx, url, bmp);
+                            } else if (raw != null) {
+                                raw.recycle();
                             }
                         }
                     } catch (Exception ignored) {
@@ -187,7 +194,7 @@ public class MediaProbeHelper {
         if (u.contains("HDR10+")) {
             if (b.length() > 0) b.append(" • ");
             b.append("HDR10+");
-        } else if (u.contains("HDR")) {
+        } else if (!u.contains("HDRIP") && java.util.regex.Pattern.compile("(?<![A-Z])(HDR10|HDR|DV|DOLBY[ ._-]?VISION)(?![A-Z])").matcher(u).find()) {
             if (b.length() > 0) b.append(" • ");
             b.append("HDR");
         }
@@ -196,6 +203,21 @@ public class MediaProbeHelper {
             b.append("5.1");
         }
         return b.toString();
+    }
+
+    private static boolean isMostlyBlack(Bitmap bmp) {
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        if (w <= 0 || h <= 0) return true;
+        int dark = 0, total = 0;
+        for (int y = h / 4; y < (h * 3) / 4; y += Math.max(1, h / 10)) {
+            for (int x = w / 4; x < (w * 3) / 4; x += Math.max(1, w / 10)) {
+                int p = bmp.getPixel(x, y);
+                int lum = (android.graphics.Color.red(p) + android.graphics.Color.green(p) + android.graphics.Color.blue(p)) / 3;
+                if (lum < 20) dark++;
+                total++;
+            }
+        }
+        return total > 0 && (dark * 100 / total) >= 85;
     }
 
     public static String formatBytes(long bytes) {
