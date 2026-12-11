@@ -208,204 +208,214 @@ public class SubtitleStyleHelper {
         }
     }
 
+    private static TextView makeChip(Context ctx, String text, float d) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(13);
+        tv.setGravity(android.view.Gravity.CENTER);
+        tv.setBackgroundResource(R.drawable.tv_card_bg);
+        tv.setPadding((int) (10 * d), (int) (9 * d), (int) (10 * d), (int) (9 * d));
+        tv.setFocusable(true);
+        tv.setClickable(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins((int) (4 * d), (int) (4 * d), (int) (4 * d), (int) (4 * d));
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private static TextView makeSectionLabel(Context ctx, String text, float d) {
+        TextView tv = new TextView(ctx);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#90A4AE"));
+        tv.setTextSize(12);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding((int) (4 * d), (int) (12 * d), (int) (4 * d), (int) (4 * d));
+        return tv;
+    }
+
     public static void showAppearanceDialog(Activity activity, Runnable onLiveUpdate) {
-        SharedPreferences p = prefs(activity);
+        final SharedPreferences p = prefs(activity);
+        final float d = activity.getResources().getDisplayMetrics().density;
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(36, 24, 36, 20);
+        root.setPadding((int) (4 * d), (int) (4 * d), (int) (4 * d), (int) (8 * d));
 
-        TextView posLabel = new TextView(activity);
-        posLabel.setTextSize(15);
+        // Live Preview Stage (visible even when paused or no subtitle is on screen)
+        android.widget.FrameLayout previewBox = new android.widget.FrameLayout(activity);
+        previewBox.setBackgroundColor(Color.parseColor("#141B24"));
+        previewBox.setPadding((int) (12 * d), (int) (16 * d), (int) (12 * d), (int) (16 * d));
+        LinearLayout.LayoutParams pvBoxLp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, (int) (78 * d));
+        pvBoxLp.bottomMargin = (int) (8 * d);
+        previewBox.setLayoutParams(pvBoxLp);
+
+        TextView previewText = new TextView(activity);
+        previewText.setText("Sample Subtitle Preview");
+        previewText.setGravity(android.view.Gravity.CENTER);
+        previewText.setPadding((int) (8 * d), (int) (3 * d), (int) (8 * d), (int) (3 * d));
+        android.widget.FrameLayout.LayoutParams pvTxtLp = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+        previewBox.addView(previewText, pvTxtLp);
+        root.addView(previewBox);
+
+        // Position
+        TextView posLabel = makeSectionLabel(activity, "VERTICAL POSITION", d);
         root.addView(posLabel);
-
         LinearLayout posRow = new LinearLayout(activity);
         posRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button posDown = new Button(activity);
-        posDown.setText("-1% (Down)");
-        Button posReset = new Button(activity);
-        posReset.setText("Reset");
-        Button posUp = new Button(activity);
-        posUp.setText("+1% (Up)");
+        TextView posDown = makeChip(activity, "-1% Down", d);
+        TextView posReset = makeChip(activity, "0%", d);
+        TextView posUp = makeChip(activity, "+1% Up", d);
         posRow.addView(posDown);
         posRow.addView(posReset);
         posRow.addView(posUp);
         root.addView(posRow);
 
-        TextView sizeLabel = new TextView(activity);
-        sizeLabel.setTextSize(15);
-        sizeLabel.setPadding(0, 14, 0, 0);
+        // Size
+        TextView sizeLabel = makeSectionLabel(activity, "FONT SIZE", d);
         root.addView(sizeLabel);
-
         LinearLayout sizeRow = new LinearLayout(activity);
         sizeRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button sizeDown = new Button(activity);
-        sizeDown.setText("-");
-        Button sizeReset = new Button(activity);
-        sizeReset.setText("100%");
-        Button sizeUp = new Button(activity);
-        sizeUp.setText("+");
+        TextView sizeDown = makeChip(activity, "A-", d);
+        TextView sizeReset = makeChip(activity, "100%", d);
+        TextView sizeUp = makeChip(activity, "A+", d);
         sizeRow.addView(sizeDown);
         sizeRow.addView(sizeReset);
         sizeRow.addView(sizeUp);
         root.addView(sizeRow);
 
-        TextView fontLabel = new TextView(activity);
-        fontLabel.setTextSize(15);
-        fontLabel.setPadding(0, 14, 0, 0);
+        // Font
+        TextView fontLabel = makeSectionLabel(activity, "FONT FAMILY", d);
         root.addView(fontLabel);
-
         LinearLayout fontRow = new LinearLayout(activity);
         fontRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button cycleFontBtn = new Button(activity);
-        cycleFontBtn.setText("Switch Font");
-        Button pickFontBtn = new Button(activity);
-        pickFontBtn.setText("Pick .ttf/.otf");
+        TextView cycleFontBtn = makeChip(activity, "Switch Font", d);
+        TextView pickFontBtn = makeChip(activity, "Pick .ttf/.otf", d);
         fontRow.addView(cycleFontBtn);
         fontRow.addView(pickFontBtn);
         root.addView(fontRow);
 
+        // Style & Color
+        root.addView(makeSectionLabel(activity, "STYLE & COLOR", d));
         LinearLayout styleRow = new LinearLayout(activity);
         styleRow.setOrientation(LinearLayout.HORIZONTAL);
-        styleRow.setPadding(0, 12, 0, 0);
-        Button boldBtn = new Button(activity);
-        Button italicBtn = new Button(activity);
+        TextView boldBtn = makeChip(activity, "Bold", d);
+        TextView italicBtn = makeChip(activity, "Italic", d);
         styleRow.addView(boldBtn);
         styleRow.addView(italicBtn);
         root.addView(styleRow);
 
         LinearLayout colorRow = new LinearLayout(activity);
         colorRow.setOrientation(LinearLayout.HORIZONTAL);
-        colorRow.setPadding(0, 8, 0, 0);
-        Button textColorBtn = new Button(activity);
-        Button textAlphaBtn = new Button(activity);
+        TextView textColorBtn = makeChip(activity, "Color", d);
+        TextView textAlphaBtn = makeChip(activity, "Opacity", d);
         colorRow.addView(textColorBtn);
         colorRow.addView(textAlphaBtn);
         root.addView(colorRow);
 
-        posLabel.setTextColor(Color.WHITE);
-        sizeLabel.setTextColor(Color.WHITE);
-        fontLabel.setTextColor(Color.WHITE);
-        
-        Button bgBtn = new Button(activity);
-        root.addView(bgBtn);
+        // Background & Edge
+        root.addView(makeSectionLabel(activity, "BACKGROUND & EDGE", d));
+        LinearLayout bgRow = new LinearLayout(activity);
+        bgRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView bgBtn = makeChip(activity, "Background", d);
+        TextView windowBtn = makeChip(activity, "Window", d);
+        bgRow.addView(bgBtn);
+        bgRow.addView(windowBtn);
+        root.addView(bgRow);
 
         LinearLayout edgeRow = new LinearLayout(activity);
         edgeRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button edgeTypeBtn = new Button(activity);
-        Button edgeColorBtn = new Button(activity);
+        TextView edgeTypeBtn = makeChip(activity, "Edge", d);
+        TextView edgeColorBtn = makeChip(activity, "Edge Color", d);
         edgeRow.addView(edgeTypeBtn);
         edgeRow.addView(edgeColorBtn);
         root.addView(edgeRow);
 
-        Button windowBtn = new Button(activity);
-        root.addView(windowBtn);
-
-        Button overrideBtn = new Button(activity);
-        root.addView(overrideBtn);
-
-        Button resetAllBtn = new Button(activity);
-        resetAllBtn.setText("Reset All Subtitle Styles");
-        root.addView(resetAllBtn);
+        LinearLayout ovRow = new LinearLayout(activity);
+        ovRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView overrideBtn = makeChip(activity, "Override ASS/Embedded", d);
+        ovRow.addView(overrideBtn);
+        root.addView(ovRow);
 
         Runnable refresh = () -> {
             int offset = Math.max(-3, Math.min(15, p.getInt("verticalOffset", 0)));
-            String posTag = offset == 0 ? "0% (Default)" : (offset > 0 ? "+" + offset + "% (Higher)" : offset + "% (Lower)");
-            posLabel.setText("Vertical Position: " + posTag);
-            sizeLabel.setText("Font Size: " + clampSize(p.getInt("sizePercent", 100)) + "%");
+            int sizePct = clampSize(p.getInt("sizePercent", 100));
             int fontIdx = p.getInt("fontIdx", 0) % BUILTIN_FONT_NAMES.length;
-            String fName = fontIdx == 5 ? p.getString("customFontName", "Custom (.ttf/.otf)") : BUILTIN_FONT_NAMES[fontIdx];
-            fontLabel.setText("Font: " + fName);
-            boldBtn.setText("Bold: " + (p.getBoolean("bold", false) ? "ON" : "OFF"));
-            italicBtn.setText("Italic: " + (p.getBoolean("italic", false) ? "ON" : "OFF"));
-            textColorBtn.setText("Color: " + TEXT_COLOR_NAMES[p.getInt("textColorIdx", 0) % TEXT_COLOR_NAMES.length]);
-            textAlphaBtn.setText("Opacity: " + TEXT_ALPHA_NAMES[p.getInt("textAlphaIdx", 0) % TEXT_ALPHA_NAMES.length]);
-            bgBtn.setText("Background: " + BG_NAMES[p.getInt("bgColorIdx", 0) % BG_NAMES.length]);
-            edgeTypeBtn.setText("Edge: " + EDGE_TYPE_NAMES[p.getInt("edgeTypeIdx", 0) % EDGE_TYPE_NAMES.length]);
-            edgeColorBtn.setText("Edge Color: " + EDGE_COLOR_NAMES[p.getInt("edgeColorIdx", 0) % EDGE_COLOR_NAMES.length]);
-            windowBtn.setText("Window Box: " + WINDOW_NAMES[p.getInt("windowColorIdx", 0) % WINDOW_NAMES.length]);
-            overrideBtn.setText("Override ASS/Embedded Styles: " + (p.getBoolean("overrideEmbedded", false) ? "ON" : "OFF"));
+            boolean bold = p.getBoolean("bold", false);
+            boolean italic = p.getBoolean("italic", false);
+            int cIdx = p.getInt("textColorIdx", 0) % TEXT_COLOR_RGB.length;
+            int aIdx = p.getInt("textAlphaIdx", 0) % TEXT_ALPHA_VALS.length;
+            int bgIdx = p.getInt("bgColorIdx", 0) % BG_COLORS.length;
+            int eIdx = p.getInt("edgeTypeIdx", 0) % EDGE_TYPES.length;
+            int ecIdx = p.getInt("edgeColorIdx", 0) % EDGE_COLORS.length;
+            int wIdx = p.getInt("windowColorIdx", 0) % WINDOW_COLORS.length;
+            boolean ov = p.getBoolean("overrideEmbedded", false);
+
+            String posTag = offset == 0 ? "0% (Default)" : (offset > 0 ? "+" + offset + "% (Up)" : offset + "% (Down)");
+            posLabel.setText("VERTICAL POSITION  •  " + posTag);
+            sizeLabel.setText("FONT SIZE  •  " + sizePct + "%");
+            String fName = fontIdx == 5 ? p.getString("customFontName", "Custom") : BUILTIN_FONT_NAMES[fontIdx];
+            fontLabel.setText("FONT FAMILY  •  " + fName);
+
+            boldBtn.setText("Bold: " + (bold ? "ON" : "OFF"));
+            boldBtn.setTextColor(bold ? Color.parseColor("#00E5FF") : Color.WHITE);
+            italicBtn.setText("Italic: " + (italic ? "ON" : "OFF"));
+            italicBtn.setTextColor(italic ? Color.parseColor("#00E5FF") : Color.WHITE);
+
+            textColorBtn.setText("Color: " + TEXT_COLOR_NAMES[cIdx]);
+            textAlphaBtn.setText("Opacity: " + TEXT_ALPHA_NAMES[aIdx]);
+            bgBtn.setText("BG: " + BG_NAMES[bgIdx]);
+            windowBtn.setText("Win: " + WINDOW_NAMES[wIdx]);
+            edgeTypeBtn.setText("Edge: " + EDGE_TYPE_NAMES[eIdx]);
+            edgeColorBtn.setText("Edge: " + EDGE_COLOR_NAMES[ecIdx]);
+            overrideBtn.setText("Override ASS/Embedded: " + (ov ? "ON" : "OFF"));
+            overrideBtn.setTextColor(ov ? Color.parseColor("#00E5FF") : Color.WHITE);
+
+            // Update Live Preview Banner
+            int rgb = TEXT_COLOR_RGB[cIdx];
+            previewText.setTextColor(Color.argb(TEXT_ALPHA_VALS[aIdx], Color.red(rgb), Color.green(rgb), Color.blue(rgb)));
+            previewText.setBackgroundColor(BG_COLORS[bgIdx]);
+            previewText.setTextSize(13f * (sizePct / 100f));
+            int tfStyle = (bold && italic) ? Typeface.BOLD_ITALIC : (bold ? Typeface.BOLD : (italic ? Typeface.ITALIC : Typeface.NORMAL));
+            previewText.setTypeface(fontIdx == 4 ? Typeface.MONOSPACE : Typeface.SANS_SERIF, tfStyle);
+            previewText.setTranslationY(-(offset * 1.4f * d));
+            if (EDGE_TYPES[eIdx] == CaptionStyleCompat.EDGE_TYPE_NONE) {
+                previewText.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT);
+            } else {
+                previewText.setShadowLayer(3f, 1.5f, 1.5f, EDGE_COLORS[ecIdx]);
+            }
+
             if (onLiveUpdate != null) onLiveUpdate.run();
         };
 
-        posDown.setOnClickListener(v -> {
-            int next = Math.max(-3, p.getInt("verticalOffset", 0) - 1);
-            p.edit().putInt("verticalOffset", next).apply();
-            refresh.run();
-        });
-        posUp.setOnClickListener(v -> {
-            int next = Math.min(15, p.getInt("verticalOffset", 0) + 1);
-            p.edit().putInt("verticalOffset", next).apply();
-            refresh.run();
-        });
-        posReset.setOnClickListener(v -> {
-            p.edit().putInt("verticalOffset", 0).apply();
-            refresh.run();
-        });
+        posDown.setOnClickListener(v -> { p.edit().putInt("verticalOffset", Math.max(-3, p.getInt("verticalOffset", 0) - 1)).apply(); refresh.run(); });
+        posUp.setOnClickListener(v -> { p.edit().putInt("verticalOffset", Math.min(15, p.getInt("verticalOffset", 0) + 1)).apply(); refresh.run(); });
+        posReset.setOnClickListener(v -> { p.edit().putInt("verticalOffset", 0).apply(); refresh.run(); });
 
-        sizeDown.setOnClickListener(v -> {
-            int next = stepSize(p.getInt("sizePercent", 100), -1);
-            p.edit().putInt("sizePercent", next).apply();
-            refresh.run();
-        });
-        sizeUp.setOnClickListener(v -> {
-            int next = stepSize(p.getInt("sizePercent", 100), 1);
-            p.edit().putInt("sizePercent", next).apply();
-            refresh.run();
-        });
-        sizeReset.setOnClickListener(v -> {
-            p.edit().putInt("sizePercent", 100).apply();
-            refresh.run();
-        });
+        sizeDown.setOnClickListener(v -> { p.edit().putInt("sizePercent", stepSize(p.getInt("sizePercent", 100), -1)).apply(); refresh.run(); });
+        sizeUp.setOnClickListener(v -> { p.edit().putInt("sizePercent", stepSize(p.getInt("sizePercent", 100), 1)).apply(); refresh.run(); });
+        sizeReset.setOnClickListener(v -> { p.edit().putInt("sizePercent", 100).apply(); refresh.run(); });
 
         cycleFontBtn.setOnClickListener(v -> {
             boolean hasCustom = !p.getString("customFontPath", "").isEmpty();
             int maxIdx = hasCustom ? BUILTIN_FONT_NAMES.length : BUILTIN_FONT_NAMES.length - 1;
-            int next = (p.getInt("fontIdx", 0) + 1) % maxIdx;
-            p.edit().putInt("fontIdx", next).apply();
+            p.edit().putInt("fontIdx", (p.getInt("fontIdx", 0) + 1) % maxIdx).apply();
             refresh.run();
         });
-
-        boldBtn.setOnClickListener(v -> {
-            p.edit().putBoolean("bold", !p.getBoolean("bold", false)).apply();
-            refresh.run();
-        });
-        italicBtn.setOnClickListener(v -> {
-            p.edit().putBoolean("italic", !p.getBoolean("italic", false)).apply();
-            refresh.run();
-        });
-        textColorBtn.setOnClickListener(v -> {
-            p.edit().putInt("textColorIdx", (p.getInt("textColorIdx", 0) + 1) % TEXT_COLOR_NAMES.length).apply();
-            refresh.run();
-        });
-        textAlphaBtn.setOnClickListener(v -> {
-            p.edit().putInt("textAlphaIdx", (p.getInt("textAlphaIdx", 0) + 1) % TEXT_ALPHA_NAMES.length).apply();
-            refresh.run();
-        });
-        bgBtn.setOnClickListener(v -> {
-            p.edit().putInt("bgColorIdx", (p.getInt("bgColorIdx", 0) + 1) % BG_NAMES.length).apply();
-            refresh.run();
-        });
-        edgeTypeBtn.setOnClickListener(v -> {
-            p.edit().putInt("edgeTypeIdx", (p.getInt("edgeTypeIdx", 0) + 1) % EDGE_TYPE_NAMES.length).apply();
-            refresh.run();
-        });
-        edgeColorBtn.setOnClickListener(v -> {
-            p.edit().putInt("edgeColorIdx", (p.getInt("edgeColorIdx", 0) + 1) % EDGE_COLOR_NAMES.length).apply();
-            refresh.run();
-        });
-        windowBtn.setOnClickListener(v -> {
-            p.edit().putInt("windowColorIdx", (p.getInt("windowColorIdx", 0) + 1) % WINDOW_NAMES.length).apply();
-            refresh.run();
-        });
-        overrideBtn.setOnClickListener(v -> {
-            p.edit().putBoolean("overrideEmbedded", !p.getBoolean("overrideEmbedded", false)).apply();
-            refresh.run();
-        });
-        resetAllBtn.setOnClickListener(v -> {
-            p.edit().clear().apply();
-            refresh.run();
-        });
+        boldBtn.setOnClickListener(v -> { p.edit().putBoolean("bold", !p.getBoolean("bold", false)).apply(); refresh.run(); });
+        italicBtn.setOnClickListener(v -> { p.edit().putBoolean("italic", !p.getBoolean("italic", false)).apply(); refresh.run(); });
+        textColorBtn.setOnClickListener(v -> { p.edit().putInt("textColorIdx", (p.getInt("textColorIdx", 0) + 1) % TEXT_COLOR_NAMES.length).apply(); refresh.run(); });
+        textAlphaBtn.setOnClickListener(v -> { p.edit().putInt("textAlphaIdx", (p.getInt("textAlphaIdx", 0) + 1) % TEXT_ALPHA_NAMES.length).apply(); refresh.run(); });
+        bgBtn.setOnClickListener(v -> { p.edit().putInt("bgColorIdx", (p.getInt("bgColorIdx", 0) + 1) % BG_NAMES.length).apply(); refresh.run(); });
+        windowBtn.setOnClickListener(v -> { p.edit().putInt("windowColorIdx", (p.getInt("windowColorIdx", 0) + 1) % WINDOW_NAMES.length).apply(); refresh.run(); });
+        edgeTypeBtn.setOnClickListener(v -> { p.edit().putInt("edgeTypeIdx", (p.getInt("edgeTypeIdx", 0) + 1) % EDGE_TYPE_NAMES.length).apply(); refresh.run(); });
+        edgeColorBtn.setOnClickListener(v -> { p.edit().putInt("edgeColorIdx", (p.getInt("edgeColorIdx", 0) + 1) % EDGE_COLOR_NAMES.length).apply(); refresh.run(); });
+        overrideBtn.setOnClickListener(v -> { p.edit().putBoolean("overrideEmbedded", !p.getBoolean("overrideEmbedded", false)).apply(); refresh.run(); });
 
         refresh.run();
 
@@ -423,6 +433,6 @@ public class SubtitleStyleHelper {
             activity.startActivityForResult(intent, REQUEST_PICK_FONT);
         });
 
-        dialog.show();
+        posDown.requestFocus();
     }
 }
