@@ -469,18 +469,61 @@ public class TvHomeActivity extends Activity {
     }
 
     private void showStreamUrlDialog() {
-        EditText input = new EditText(this);
-        input.setHint("https://... or http://... or rtsp://...");
-        input.setSingleLine(true);
-        new AlertDialog.Builder(this)
-                .setTitle("Stream URL")
-                .setView(input)
-                .setPositiveButton("Play", (d, w) -> {
-                    String url = input.getText().toString().trim();
-                    if (!url.isEmpty()) launchPlayer(url, url, null, null, 0);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView hint = new TextView(this);
+        hint.setText("Enter direct HTTP / HLS (.m3u8) / RTSP stream URL");
+        hint.setTextColor(Color.parseColor("#90A4AE"));
+        hint.setTextSize(13);
+        hint.setPadding(0, 0, 0, (int) (10 * d));
+        box.addView(hint);
+
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint("https://example.com/stream.m3u8");
+        et.setHintTextColor(Color.parseColor("#607D8B"));
+        et.setTextColor(Color.WHITE);
+        et.setTextSize(14);
+        et.setSingleLine(true);
+        et.setBackgroundResource(R.drawable.tv_card_bg);
+        et.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
+        et.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_GO);
+        box.addView(et, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView btnPlay = new TextView(this);
+        btnPlay.setText("Play Stream");
+        btnPlay.setTextColor(Color.parseColor("#00E5FF"));
+        btnPlay.setTextSize(14);
+        btnPlay.setTypeface(Typeface.DEFAULT_BOLD);
+        btnPlay.setGravity(Gravity.CENTER);
+        btnPlay.setBackgroundResource(R.drawable.tv_card_bg);
+        btnPlay.setPadding((int) (16 * d), (int) (12 * d), (int) (16 * d), (int) (12 * d));
+        btnPlay.setFocusable(true);
+        btnPlay.setClickable(true);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.topMargin = (int) (14 * d);
+        box.addView(btnPlay, bLp);
+
+        final android.app.Dialog[] dlg = new android.app.Dialog[1];
+        Runnable submit = () -> {
+            String url = et.getText().toString().trim();
+            if (!url.isEmpty()) {
+                if (dlg[0] != null) dlg[0].dismiss();
+                launchPlayer(url, url, null, null, 0);
+            }
+        };
+
+        btnPlay.setOnClickListener(v -> submit.run());
+        et.setOnEditorActionListener((v, actionId, event) -> {
+            submit.run();
+            return true;
+        });
+
+        dlg[0] = TvPlayerDrawer.showCenterModal(this, "Direct Stream URL", box, 620);
+        et.requestFocus();
     }
 
     private void showAddServerDialog() {
