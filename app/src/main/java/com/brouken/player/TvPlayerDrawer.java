@@ -291,6 +291,12 @@ public class TvPlayerDrawer {
 
     public static void showTrackDrawer(Context ctx, ExoPlayer player, int trackType,
                                        String headerTitle, List<RowItem> footerRows, Runnable onChanged) {
+        showTrackDrawerInternal(ctx, player, trackType, headerTitle, footerRows, onChanged, false);
+    }
+
+    private static void showTrackDrawerInternal(Context ctx, ExoPlayer player, int trackType,
+                                                String headerTitle, List<RowItem> footerRows,
+                                                Runnable onChanged, boolean showAllSubs) {
         if (player == null) return;
         List<RowItem> rows = new ArrayList<>();
         boolean isDisabled = player.getTrackSelectionParameters().disabledTrackTypes.contains(trackType);
@@ -303,46 +309,19 @@ public class TvPlayerDrawer {
             }));
         }
 
-        List<RowItem> trackRows = new ArrayList<>();
-        
         Tracks tracks = player.getCurrentTracks();
-        int idx = 1;
-        for (Tracks.Group g : tracks.getGroups()) {
-            if (g.getType() != trackType) continue;
-            for (int i = 0; i < g.length; i++) {
-                if (!g.isTrackSupported(i)) continue;
-                Format f = g.getTrackFormat(i);
-                String lang = f.language != null ? new Locale(f.language).getDisplayLanguage() : "Track " + idx;
-                String title = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
-                String sub = buildTrackMeta(f, trackType);
-                boolean selected = !isDisabled && g.isTrackSelected(i);
-                final int trackIndex = i;
-                final boolean isEng = isEnglishTrack(f);
-                RowItem row = new RowItem(title, sub, selected, () -> {
-                    player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                            .setTrackTypeDisabled(trackType, false)
-                            .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), trackIndex))
-                            .build());
-                    if (onChanged != null) onChanged.run();
-                });
-                if (trackType == C.TRACK_TYPE_TEXT && isEng) {
-                    trackRows.add(0, row);
-                } else {
-                    trackRows.add(row);
-                }
-                idx++;
-            }
-        }
-        // Keep multiple English subtitle tracks in their original file order at the top
+        List<RowItem> orderedTracks = new ArrayList<>();
+
         if (trackType == C.TRACK_TYPE_TEXT) {
             List<RowItem> engFirst = new ArrayList<>();
             List<RowItem> others = new ArrayList<>();
+            int idx = 1;
             for (Tracks.Group g : tracks.getGroups()) {
                 if (g.getType() != C.TRACK_TYPE_TEXT) continue;
                 for (int i = 0; i < g.length; i++) {
                     if (!g.isTrackSupported(i)) continue;
                     Format f = g.getTrackFormat(i);
-                    String lang = f.language != null ? new Locale(f.language).getDisplayLanguage() : "Track";
+                    String lang = f.language != null ? new Locale(f.language).getDisplayLanguage() : "Track " + idx;
                     String title = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
                     String sub = buildTrackMeta(f, C.TRACK_TYPE_TEXT);
                     boolean selected = !isDisabled && g.isTrackSelected(i);
@@ -356,13 +335,54 @@ public class TvPlayerDrawer {
                     });
                     if (isEnglishTrack(f)) engFirst.add(r);
                     else others.add(r);
+                    idx++;
                 }
             }
-            rows.addAll(engFirst);
-            rows.addAll(others);
+            orderedTracks.addAll(engFirst);
+            orderedTracks.addAll(others);
+
+            final int MAX_COLLAPSED = 4;
+            if (orderedTracks.size() > MAX_COLLAPSED) {
+                int limit = showAllSubs ? orderedTracks.size() : MAX_COLLAPSED;
+                for (int i = 0; i < limit; i++) {
+                    rows.add(orderedTracks.get(i));
+                }
+                int hiddenCount = orderedTracks.size() - MAX_COLLAPSED;
+                String toggleTitle = showAllSubs
+                        ? "Show Fewer Subtitles  ▴"
+                        : "More Subtitles (+" + hiddenCount + ")  ▾";
+                String toggleSub = showAllSubs
+                        ? "Collapse back to top 4 tracks"
+                        : "Show all " + orderedTracks.size() + " subtitle tracks";
+                rows.add(new RowItem(toggleTitle, toggleSub, false, () ->
+                        showTrackDrawerInternal(ctx, player, trackType, headerTitle, footerRows, onChanged, !showAllSubs)));
+            } else {
+                rows.addAll(orderedTracks);
+            }
         } else {
-            rows.addAll(trackRows);
+            int idx = 1;
+            for (Tracks.Group g : tracks.getGroups()) {
+                if (g.getType() != trackType) continue;
+                for (int i = 0; i < g.length; i++) {
+                    if (!g.isTrackSupported(i)) continue;
+                    Format f = g.getTrackFormat(i);
+                    String lang = f.language != null ? new Locale(f.language).getDisplayLanguage() : "Track " + idx;
+                    String title = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
+                    String sub = buildTrackMeta(f, trackType);
+                    boolean selected = !isDisabled && g.isTrackSelected(i);
+                    final int trackIndex = i;
+                    rows.add(new RowItem(title, sub, selected, () -> {
+                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                                .setTrackTypeDisabled(trackType, false)
+                                .setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(), trackIndex))
+                                .build());
+                        if (onChanged != null) onChanged.run();
+                    }));
+                    idx++;
+                }
+            }
         }
+
         if (rows.isEmpty()) {
             rows.add(new RowItem("No tracks available", null, false, null));
         }
