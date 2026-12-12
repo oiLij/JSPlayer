@@ -392,7 +392,14 @@ public class PlayerActivity extends Activity {
          }
          android.widget.Toast.makeText(this, uri != null ? "External subtitle attached" : "External subtitle cleared", android.widget.Toast.LENGTH_SHORT).show();
      }
-    
+
+    private final java.util.List<IntroSkipHelper.SkipSegment> liveSkipSegments = new java.util.ArrayList<>();
+    private final java.util.Set<String> dismissedSkipSegments = new java.util.HashSet<>();
+    private IntroSkipHelper.SkipSegment activeSkipSegment = null;
+    private TextView btnSkipSegment;
+    private String currentSkipMediaFilename = "";
+    private String currentSkipImdbId = "";
+    private final android.os.Handler liveSkipHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private LinearLayout bufferOverlay;
     private TextView bufferTextView;
     private long bufferStartRxBytes = 0L;
@@ -1048,6 +1055,48 @@ public class PlayerActivity extends Activity {
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER);
         addContentView(bufferOverlay, bufLp);
+
+        btnSkipSegment = new TextView(this);
+        btnSkipSegment.setText("Skip Intro");
+        btnSkipSegment.setTextColor(android.graphics.Color.parseColor("#00E5FF"));
+        btnSkipSegment.setTextSize(15);
+        btnSkipSegment.setTypeface(Typeface.DEFAULT_BOLD);
+        btnSkipSegment.setBackgroundResource(R.drawable.tv_drawer_bg);
+        btnSkipSegment.setPadding((int) (22 * dBuf), (int) (12 * dBuf), (int) (22 * dBuf), (int) (12 * dBuf));
+        btnSkipSegment.setElevation(125f);
+        btnSkipSegment.setFocusable(true);
+        btnSkipSegment.setClickable(true);
+        btnSkipSegment.setVisibility(View.GONE);
+        btnSkipSegment.setOnClickListener(v -> {
+            if (activeSkipSegment != null && player != null) {
+                dismissedSkipSegments.add(activeSkipSegment.uniqueId());
+                long target = activeSkipSegment.endMs;
+                activeSkipSegment = null;
+                btnSkipSegment.setVisibility(View.GONE);
+                player.seekTo(target);
+            }
+        });
+        btnSkipSegment.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                    && keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+                if (activeSkipSegment != null) {
+                    dismissedSkipSegments.add(activeSkipSegment.uniqueId());
+                    activeSkipSegment = null;
+                }
+                btnSkipSegment.setVisibility(View.GONE);
+                return true;
+            }
+            return false;
+        });
+
+        android.widget.FrameLayout.LayoutParams skipLp = new android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        skipLp.bottomMargin = (int) (110 * dBuf);
+        skipLp.setMarginEnd((int) (36 * dBuf));
+        addContentView(btnSkipSegment, skipLp);
+        btnSkipSegment.bringToFront();
         
         final HorizontalScrollView horizontalScrollView = (HorizontalScrollView) getLayoutInflater().inflate(R.layout.controls, null);
         final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
@@ -1864,13 +1913,6 @@ public class PlayerActivity extends Activity {
                 false,
                 this::showChaptersDialog));
         rows.add(new TvPlayerDrawer.RowItem(
-                "Audio & Subtitle Sync",
-                (audioDelayMs != 0 || subtitleDelayMs != 0)
-                        ? ("Audio: " + audioDelayMs + "ms • Sub: " + subtitleDelayMs + "ms")
-                        : "Adjust delay in milliseconds",
-                false,
-                this::showAudioDelayDialog));
-        rows.add(new TvPlayerDrawer.RowItem(
                 "Subtitle Style & Position",
                 "Font size, color & position",
                 false,
@@ -1885,6 +1927,11 @@ public class PlayerActivity extends Activity {
                 "Preferred audio & subtitle languages",
                 false,
                 this::showDefaultLanguagesDialog));
+        rows.add(new TvPlayerDrawer.RowItem(
+                "Set IMDb ID (Skip Intro)",
+                currentSkipImdbId.isEmpty() ? "Auto-detect or enter tt..." : "Current: " + currentSkipImdbId,
+                !currentSkipImdbId.isEmpty(),
+                this::showSetImdbIdDialog));
         rows.add(TvPlayerDrawer.RowItem.divider("APP PREFERENCES"));
         rows.add(new TvPlayerDrawer.RowItem(
                 "Main Settings",
@@ -2366,6 +2413,7 @@ private void restoreSavedAudioTrack() {
             player.setPlayWhenReady(false);
         }
         player.prepare();
+        startLiveSkipLookup(false);
         resumeDialogShownForCurrentItem = false;
 
         if (restorePlayState) {
@@ -2436,6 +2484,8 @@ private void restoreSavedAudioTrack() {
         }
     
     public void releasePlayer(boolean save) {
+        liveSkipHandler.removeCallbacks(liveSkipRunnable);
+        if (btnSkipSegment != null) btnSkipSegment.setVisibility(View.GONE);
         if (save && audioPrefRestoredForCurrentItem
                 && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
             saveVideoAudioPreference(true);
@@ -6182,5 +6232,117 @@ private void restoreSavedAudioTrack() {
 
         android.widget.Button posBtn = activeResumeDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
         if (posBtn != null) posBtn.requestFocus();
+    }
+    private final Runnable liveSkipRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (player != null && haveMedia && !liveSkipSegments.isEmpty() && btnSkipSegment != null) {
+                long pos = player.getCurrentPosition();
+                IntroSkipHelper.SkipSegment match = null;
+                for (IntroSkipHelper.SkipSegment seg : liveSkipSegments) {
+                    if (pos >= seg.startMs && pos < seg.endMs
+                            && !dismissedSkipSegments.contains(seg.uniqueId())) {
+                        match = seg;
+                        break;
+                    }
+                }
+                if (match != null) {
+                    boolean newlyShown = (activeSkipSegment == null
+                            || !activeSkipSegment.uniqueId().equals(match.uniqueId()));
+                    activeSkipSegment = match;
+                    if (newlyShown || btnSkipSegment.getVisibility() != View.VISIBLE) {
+                        btnSkipSegment.setText(match.label);
+                        btnSkipSegment.setVisibility(View.VISIBLE);
+                        btnSkipSegment.requestFocus();
+                    }
+                } else if (btnSkipSegment.getVisibility() == View.VISIBLE) {
+                    activeSkipSegment = null;
+                    btnSkipSegment.setVisibility(View.GONE);
+                }
+            }
+            liveSkipHandler.postDelayed(this, 750);
+        }
+    };
+
+    private void startLiveSkipLookup(boolean forceRefresh) {
+        liveSkipHandler.removeCallbacks(liveSkipRunnable);
+        liveSkipSegments.clear();
+        dismissedSkipSegments.clear();
+        activeSkipSegment = null;
+        if (btnSkipSegment != null) btnSkipSegment.setVisibility(View.GONE);
+
+        if (mPrefs == null || mPrefs.mediaUri == null) return;
+        String fallbackTitle = getIntent() != null ? getIntent().getStringExtra("title") : null;
+        currentSkipMediaFilename = IntroSkipHelper.extractFilename(mPrefs.mediaUri, fallbackTitle);
+        if (currentSkipMediaFilename.isEmpty()) return;
+
+        IntroSkipHelper.fetchSegmentsAsync(this, currentSkipMediaFilename, forceRefresh, (imdbId, segments) -> {
+            if (isFinishing() || isDestroyed()) return;
+            currentSkipImdbId = imdbId != null ? imdbId : "";
+            liveSkipSegments.clear();
+            if (segments != null && !segments.isEmpty()) {
+                liveSkipSegments.addAll(segments);
+                liveSkipHandler.removeCallbacks(liveSkipRunnable);
+                liveSkipHandler.post(liveSkipRunnable);
+            }
+        });
+    }
+
+    private void showSetImdbIdDialog() {
+        final float d = getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        TextView hint = new TextView(this);
+        hint.setText("Enter IMDb ID (e.g. tt3322312) for:\n" + currentSkipMediaFilename);
+        hint.setTextColor(Color.parseColor("#90A4AE"));
+        hint.setTextSize(13);
+        hint.setPadding(0, 0, 0, (int) (10 * d));
+        box.addView(hint);
+
+        android.widget.EditText et = new android.widget.EditText(this);
+        et.setHint("tt3322312");
+        et.setText(currentSkipImdbId);
+        et.setHintTextColor(Color.parseColor("#607D8B"));
+        et.setTextColor(Color.WHITE);
+        et.setTextSize(14);
+        et.setSingleLine(true);
+        et.setBackgroundResource(R.drawable.tv_card_bg);
+        et.setPadding((int) (14 * d), (int) (12 * d), (int) (14 * d), (int) (12 * d));
+        box.addView(et, new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView btnSave = new TextView(this);
+        btnSave.setText("Save & Fetch Skip Timestamps");
+        btnSave.setTextColor(Color.parseColor("#00E5FF"));
+        btnSave.setTextSize(14);
+        btnSave.setTypeface(Typeface.DEFAULT_BOLD);
+        btnSave.setGravity(Gravity.CENTER);
+        btnSave.setBackgroundResource(R.drawable.tv_card_bg);
+        btnSave.setPadding((int) (16 * d), (int) (12 * d), (int) (16 * d), (int) (12 * d));
+        btnSave.setFocusable(true);
+        btnSave.setClickable(true);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.topMargin = (int) (14 * d);
+        box.addView(btnSave, bLp);
+
+        final android.app.Dialog[] dlg = new android.app.Dialog[1];
+        btnSave.setOnClickListener(v -> {
+            String id = et.getText().toString().trim();
+            if (id.matches("(?i)tt\\d{7,8}")) {
+                IntroSkipHelper.saveManualImdbId(this, currentSkipMediaFilename, id);
+                if (dlg[0] != null) dlg[0].dismiss();
+                Utils.showText(playerView, "IMDb ID saved — fetching skip segments...", 2000);
+                startLiveSkipLookup(true);
+            } else {
+                Utils.showText(playerView, "Invalid format (use tt followed by 7-8 digits)", 2000);
+            }
+        });
+
+        dlg[0] = TvPlayerDrawer.showCenterModal(this, "Set IMDb ID (Skip Intro)", box, 560);
+        et.requestFocus();
     }
 }
