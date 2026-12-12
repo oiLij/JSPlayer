@@ -129,7 +129,7 @@ public class PlayerActivity extends Activity {
     private boolean resumeDialogShownForCurrentItem = false;
     private boolean isResumeDialogOpen = false;
     private boolean suppressResumeDialogOnce = false;
-    private android.app.AlertDialog activeResumeDialog = null;
+    private android.app.Dialog activeResumeDialog = null;
     
     private List<ChapterHelper.ChapterItem> activeChapters = new ArrayList<>();
     private android.widget.Button btnSkipChapter;
@@ -1091,11 +1091,11 @@ public class PlayerActivity extends Activity {
         btnSkipSegment.bringToFront();
 
         // Attach cyan segment bars directly onto the seekbar
-        View timeBar = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
-        if (timeBar != null) {
+        View segtimeBar = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (segtimeBar != null) {
             segmentBarDrawable = new SegmentBarDrawable(dBuf);
-            timeBar.getOverlay().add(segmentBarDrawable);
-            timeBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+            segtimeBar.getOverlay().add(segmentBarDrawable);
+            segtimeBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
                     segmentBarDrawable.setBounds(v.getPaddingLeft(), 0, v.getWidth() - v.getPaddingRight(), v.getHeight()));
         }
         
