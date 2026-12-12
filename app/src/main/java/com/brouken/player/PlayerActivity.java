@@ -2486,7 +2486,8 @@ private void restoreSavedAudioTrack() {
     
     public void releasePlayer(boolean save) {
         liveSkipHandler.removeCallbacks(liveSkipRunnable);
-        if (btnSkipSegment != null) btnSkipSegment.setVisibility(View.GONE);
+        if (btnSkipSegment != null) btnSkipSegment.hideAndReset();
+        if (segmentBarDrawable != null) segmentBarDrawable.update(null, 0L);
         if (save && audioPrefRestoredForCurrentItem
                 && System.currentTimeMillis() >= audioRestoreLockUntilMs) {
             saveVideoAudioPreference(true);
@@ -6247,18 +6248,25 @@ private void restoreSavedAudioTrack() {
                         break;
                     }
                 }
+                if (segmentBarDrawable != null && player.getDuration() > 0) {
+                    segmentBarDrawable.update(liveSkipSegments, player.getDuration());
+                }
                 if (match != null) {
                     boolean newlyShown = (activeSkipSegment == null
                             || !activeSkipSegment.uniqueId().equals(match.uniqueId()));
                     activeSkipSegment = match;
                     if (newlyShown || btnSkipSegment.getVisibility() != View.VISIBLE) {
-                        btnSkipSegment.setText(match.label);
-                        btnSkipSegment.setVisibility(View.VISIBLE);
-                        btnSkipSegment.requestFocus();
+                        final IntroSkipHelper.SkipSegment segToHide = match;
+                        btnSkipSegment.showWithCountdown(match.label, 5000L, () -> {
+                            // Auto-dismiss after 5s ring finishes (swap to btnSkipSegment.performClick() to auto-skip)
+                            dismissedSkipSegments.add(segToHide.uniqueId());
+                            activeSkipSegment = null;
+                            btnSkipSegment.hideAndReset();
+                        });
                     }
                 } else if (btnSkipSegment.getVisibility() == View.VISIBLE) {
                     activeSkipSegment = null;
-                    btnSkipSegment.setVisibility(View.GONE);
+                    btnSkipSegment.hideAndReset();
                 }
             }
             liveSkipHandler.postDelayed(this, 750);
@@ -6270,7 +6278,8 @@ private void restoreSavedAudioTrack() {
         liveSkipSegments.clear();
         dismissedSkipSegments.clear();
         activeSkipSegment = null;
-        if (btnSkipSegment != null) btnSkipSegment.setVisibility(View.GONE);
+        if (btnSkipSegment != null) btnSkipSegment.hideAndReset();
+        if (segmentBarDrawable != null) segmentBarDrawable.update(null, 0L);
 
         if (mPrefs == null || mPrefs.mediaUri == null) return;
         String fallbackTitle = getIntent() != null ? getIntent().getStringExtra("title") : null;
