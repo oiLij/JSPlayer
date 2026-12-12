@@ -6199,13 +6199,8 @@ private void restoreSavedAudioTrack() {
         player.setPlayWhenReady(false);
         player.pause();
 
-        long sec = savedPos / 1000;
-        String timeStr = String.format(java.util.Locale.US, "%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60);
-
-        activeResumeDialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Resume Playback?")
-                .setMessage("Continue from " + timeStr + "?")
-                .setPositiveButton("Resume", (d, w) -> {
+        activeResumeDialog = showGlassResumeDialog(savedPos,
+                () -> {
                     activeResumeDialog = null;
                     isResumeDialogOpen = false;
                     if (player != null) {
@@ -6213,8 +6208,8 @@ private void restoreSavedAudioTrack() {
                         player.setPlayWhenReady(true);
                         player.play();
                     }
-                })
-                .setNegativeButton("Start Over", (d, w) -> {
+                },
+                () -> {
                     activeResumeDialog = null;
                     isResumeDialogOpen = false;
                     clearVideoResumeForUri(uri);
@@ -6223,18 +6218,119 @@ private void restoreSavedAudioTrack() {
                         player.setPlayWhenReady(true);
                         player.play();
                     }
-                })
-                .setCancelable(true)
-                .setOnCancelListener(d -> {
+                },
+                () -> {
                     activeResumeDialog = null;
                     // Keep isResumeDialogOpen = true during finish() so teardown does not overwrite saved time
                     finish();
-                })
-                .show();
-
-        android.widget.Button posBtn = activeResumeDialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-        if (posBtn != null) posBtn.requestFocus();
+                });
     }
+
+    private android.app.Dialog showGlassResumeDialog(long resumePosMs, Runnable onResume, Runnable onStartOver, Runnable onCancel) {
+        final float d = getResources().getDisplayMetrics().density;
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        dialog.setCancelable(true);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding((int) (28 * d), (int) (26 * d), (int) (28 * d), (int) (22 * d));
+        android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+        cardBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        cardBg.setCornerRadius(24 * d);
+        cardBg.setColor(android.graphics.Color.parseColor("#D9181E24"));
+        cardBg.setStroke((int) (1 * d), android.graphics.Color.parseColor("#33FFFFFF"));
+        card.setBackground(cardBg);
+
+        TextView title = new TextView(this);
+        title.setText("Resume playback?");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(22);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        long sec = resumePosMs / 1000;
+        String timeStr = String.format(java.util.Locale.US, "%d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60);
+        TextView sub = new TextView(this);
+        sub.setText("You stopped at " + timeStr);
+        sub.setTextColor(android.graphics.Color.parseColor("#CCFFFFFF"));
+        sub.setTextSize(15);
+        sub.setPadding(0, (int) (8 * d), 0, (int) (36 * d));
+        card.addView(sub);
+
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        btnRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+
+        TextView btnStartOver = makeResumePill("Start over", d);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.setMarginEnd((int) (12 * d));
+        btnRow.addView(btnStartOver, sLp);
+
+        TextView btnResume = makeResumePill("Resume", d);
+        btnRow.addView(btnResume);
+        card.addView(btnRow);
+
+        btnStartOver.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onStartOver != null) onStartOver.run();
+        });
+        btnResume.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (onResume != null) onResume.run();
+        });
+        dialog.setOnCancelListener(d1 -> {
+            if (onCancel != null) onCancel.run();
+        });
+
+        dialog.setContentView(card);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            dialog.getWindow().setLayout((int) (460 * d), android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            dialog.getWindow().setGravity(Gravity.CENTER);
+            dialog.getWindow().setDimAmount(0.45f);
+        }
+
+        dialog.show();
+        btnResume.requestFocus();
+        return dialog;
+    }
+
+    private TextView makeResumePill(String label, float d) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTextSize(14);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding((int) (24 * d), (int) (11 * d), (int) (24 * d), (int) (11 * d));
+        btn.setMinWidth((int) (118 * d));
+        btn.setFocusable(true);
+        btn.setClickable(true);
+
+        android.graphics.drawable.GradientDrawable unfocusedBg = new android.graphics.drawable.GradientDrawable();
+        unfocusedBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        unfocusedBg.setCornerRadius(28 * d);
+        unfocusedBg.setColor(android.graphics.Color.parseColor("#26FFFFFF"));
+        unfocusedBg.setStroke((int) (1.2f * d), android.graphics.Color.parseColor("#88FFFFFF"));
+
+        android.graphics.drawable.GradientDrawable focusedBg = new android.graphics.drawable.GradientDrawable();
+        focusedBg.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        focusedBg.setCornerRadius(28 * d);
+        focusedBg.setColor(Color.WHITE);
+
+        btn.setBackground(unfocusedBg);
+        btn.setTextColor(Color.WHITE);
+
+        btn.setOnFocusChangeListener((v, hasFocus) -> {
+            btn.setBackground(hasFocus ? focusedBg : unfocusedBg);
+            btn.setTextColor(hasFocus ? android.graphics.Color.parseColor("#14181D") : Color.WHITE);
+            btn.animate().scaleX(hasFocus ? 1.05f : 1f).scaleY(hasFocus ? 1.05f : 1f).setDuration(100).start();
+        });
+        return btn;
+    }
+    
     private final Runnable liveSkipRunnable = new Runnable() {
         @Override
         public void run() {
@@ -6354,5 +6450,5 @@ private void restoreSavedAudioTrack() {
 
         dlg[0] = TvPlayerDrawer.showCenterModal(this, "Set IMDb ID (Skip Intro)", box, 560);
         et.requestFocus();
-    }
+    }    
 }
