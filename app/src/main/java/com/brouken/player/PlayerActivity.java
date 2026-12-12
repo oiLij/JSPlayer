@@ -396,7 +396,8 @@ public class PlayerActivity extends Activity {
     private final java.util.List<IntroSkipHelper.SkipSegment> liveSkipSegments = new java.util.ArrayList<>();
     private final java.util.Set<String> dismissedSkipSegments = new java.util.HashSet<>();
     private IntroSkipHelper.SkipSegment activeSkipSegment = null;
-    private TextView btnSkipSegment;
+    private SkipPillButton btnSkipSegment;
+    private SegmentBarDrawable segmentBarDrawable;
     private String currentSkipMediaFilename = "";
     private String currentSkipImdbId = "";
     private final android.os.Handler liveSkipHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1056,23 +1057,14 @@ public class PlayerActivity extends Activity {
                 Gravity.CENTER);
         addContentView(bufferOverlay, bufLp);
 
-        btnSkipSegment = new TextView(this);
-        btnSkipSegment.setText("Skip Intro");
-        btnSkipSegment.setTextColor(android.graphics.Color.parseColor("#00E5FF"));
-        btnSkipSegment.setTextSize(15);
-        btnSkipSegment.setTypeface(Typeface.DEFAULT_BOLD);
-        btnSkipSegment.setBackgroundResource(R.drawable.tv_drawer_bg);
-        btnSkipSegment.setPadding((int) (22 * dBuf), (int) (12 * dBuf), (int) (22 * dBuf), (int) (12 * dBuf));
-        btnSkipSegment.setElevation(125f);
-        btnSkipSegment.setFocusable(true);
-        btnSkipSegment.setClickable(true);
+        btnSkipSegment = new SkipPillButton(this);
         btnSkipSegment.setVisibility(View.GONE);
         btnSkipSegment.setOnClickListener(v -> {
             if (activeSkipSegment != null && player != null) {
                 dismissedSkipSegments.add(activeSkipSegment.uniqueId());
                 long target = activeSkipSegment.endMs;
                 activeSkipSegment = null;
-                btnSkipSegment.setVisibility(View.GONE);
+                btnSkipSegment.hideAndReset();
                 player.seekTo(target);
             }
         });
@@ -1083,7 +1075,7 @@ public class PlayerActivity extends Activity {
                     dismissedSkipSegments.add(activeSkipSegment.uniqueId());
                     activeSkipSegment = null;
                 }
-                btnSkipSegment.setVisibility(View.GONE);
+                btnSkipSegment.hideAndReset();
                 return true;
             }
             return false;
@@ -1097,6 +1089,15 @@ public class PlayerActivity extends Activity {
         skipLp.setMarginEnd((int) (36 * dBuf));
         addContentView(btnSkipSegment, skipLp);
         btnSkipSegment.bringToFront();
+
+        // Attach cyan segment bars directly onto the seekbar
+        View timeBar = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (timeBar != null) {
+            segmentBarDrawable = new SegmentBarDrawable(dBuf);
+            timeBar.getOverlay().add(segmentBarDrawable);
+            timeBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) ->
+                    segmentBarDrawable.setBounds(v.getPaddingLeft(), 0, v.getWidth() - v.getPaddingRight(), v.getHeight()));
+        }
         
         final HorizontalScrollView horizontalScrollView = (HorizontalScrollView) getLayoutInflater().inflate(R.layout.controls, null);
         final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
