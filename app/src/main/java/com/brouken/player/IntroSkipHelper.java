@@ -10,17 +10,24 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
 
 public class IntroSkipHelper {
 
@@ -77,15 +84,24 @@ public class IntroSkipHelper {
         void onSegmentsReady(String imdbId, List<SkipSegment> segments);
     }
 
+    public interface DownloadCallback {
+        void onComplete(boolean success, String message);
+    }
+
     private static final String PREF_ID_CACHE = "intro_skip_id_cache";
     private static final String PREF_SEG_CACHE = "intro_skip_segments_cache";
+    private static final String OFFLINE_DB_NAME = "segments.csv.gz";
+    private static final String OFFLINE_DB_URL = "https://data.introdb.app/latest/segments.csv.gz";
+
     private static final ExecutorService POOL = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static final Pattern PAT_IMDB_TAG = Pattern.compile("\\[(tt\\d{7,8})\\]", Pattern.CASE_INSENSITIVE);
+    private static final Pattern PAT_LEADING_TAGS = Pattern.compile("^(?:@\\S+[\\s._\\-|]*|[\\s._\\-|]+)+");
     private static final Pattern PAT_TV_SE = Pattern.compile("(?i)(?:^|[.\\s_\\-])S(\\d{1,2})[.\\s_\\-]*E[pP]?\\.?(\\d{1,2})(?:$|[.\\s_\\-])");
     private static final Pattern PAT_TV_X = Pattern.compile("(?i)(?:^|[.\\s_\\-])(\\d{1,2})x(\\d{1,2})(?:$|[.\\s_\\-])");
     private static final Pattern PAT_YEAR = Pattern.compile("(?:^|[.\\s_\\-\\(\\[])((?:19|20)\\d{2})(?:$|[.\\s_\\-\\)\\]])");
+    private static final Pattern PAT_TV_YEAR_STRIP = Pattern.compile("(?:^|\\s)(?:19|20)\\d{2}(?:$|\\s)");
     private static final Pattern PAT_JUNK = Pattern.compile("(?i)(?:^|[.\\s_\\-])(2160p|1080p|720p|480p|4k|web[.\\-]?dl|webrip|bluray|bdrip|hdrip|remux|x264|x265|h264|h265|hevc|av1|10bit|hdr|hdr10|ddp|eac3|atmos|aac).*");
 
     public static String extractFilename(Uri uri, String fallbackTitle) {
@@ -115,6 +131,9 @@ public class IntroSkipHelper {
             name = name.replace(mTag.group(0), " ");
         }
 
+        // Strip leading @handle tags and separators (e.g. "@HMC - Hawkeye 2021")
+        name = PAT_LEADING_TAGS.matcher(name).replaceFirst("").trim();
+
         boolean isTv = false;
         int season = 0, episode = 0, year = 0;
         String titlePart = name;
@@ -140,7 +159,14 @@ public class IntroSkipHelper {
         }
 
         titlePart = PAT_JUNK.matcher(titlePart).replaceAll("");
-        titlePart = titlePart.replaceAll("[._\\-\\[\\]\\(\\)]+", " ").replaceAll("\\s+", " ").trim();
+        titlePart = titlePart.replaceAll("[._\\-\\[\\]\\(\\)\\|]+", " ").replaceAll("\\s+", " ").trim();
+        titlePart = PAT_LEADING_TAGS.matcher(titlePart).replaceFirst("").trim();
+
+        // For TV shows, strip 4-digit year from search title ("Hawkeye 2021" -> "Hawkeye")
+        if (isTv) {
+            titlePart = PAT_TV_YEAR_STRIP.matcher(titlePart).replaceAll(" ").replaceAll("\\s+", " ").trim();
+        }
+
         return new ParsedMedia(filename, titlePart, tagId, isTv, season, episode, year);
     }
 
@@ -155,6 +181,54 @@ public class IntroSkipHelper {
                 .edit().remove(pm.segmentCacheKey(cleanId)).apply();
     }
 
+    public static String getOfflineDbStatus(Context ctx) {
+        if (ctx == null) return "Not downloaded";
+        File f = new File(ctx.getApplicationContext().getFilesDir(), OFFLINE_DB_NAME);
+        if (!f.exists() || f.length() == 0) return "Download segments.csv.gz for offline use";
+        double mb = f.length() / (1024.0 * 1024.0);
+        return String.format(Locale.US, "Ready (%.2f MB) • Tap to update", mb);
+    }
+
+    public static void downloadOfflineDbAsync(Context ctx, DownloadCallback cb) {
+        if (ctx == null) return;
+        final Context appCtx = ctx.getApplicationContext();
+        POOL.execute(() -> {
+            File target = new File(appCtx.getFilesDir(), OFFLINE_DB_NAME);
+            File tmp = new File(appCtx.getFilesDir(), OFFLINE_DB_NAME + ".tmp");
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(OFFLINE_DB_URL).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(20000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "JustPlayer-TV/1.0");
+                if (conn.getResponseCode() != 200) {
+                    throw new Exception("HTTP " + conn.getResponseCode());
+                }
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                    }
+                }
+                if (target.exists()) target.delete();
+                if (!tmp.renameTo(target)) throw new Exception("Rename failed");
+
+                double mb = target.length() / (1024.0 * 1024.0);
+                String msg = String.format(Locale.US, "Offline DB updated (%.2f MB)", mb);
+                if (cb != null) MAIN.post(() -> cb.onComplete(true, msg));
+            } catch (Exception e) {
+                if (tmp.exists()) tmp.delete();
+                if (cb != null) MAIN.post(() -> cb.onComplete(false, "Download failed"));
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
     public static void fetchSegmentsAsync(Context ctx, String rawFilename, boolean forceRefresh, Callback cb) {
         if (ctx == null || rawFilename == null || rawFilename.isEmpty() || cb == null) return;
         final Context appCtx = ctx.getApplicationContext();
@@ -166,14 +240,14 @@ public class IntroSkipHelper {
                 return;
             }
 
-            // 1. Resolve IMDb ID
+            // 1. Resolve IMDb ID (tag -> cache -> online lookup)
             String imdbId = resolveImdbId(appCtx, pm);
             if (imdbId == null || imdbId.isEmpty()) {
                 MAIN.post(() -> cb.onSegmentsReady(null, new ArrayList<>()));
                 return;
             }
 
-            // 2. Check segment cache
+            // 2. Priority 1: SharedPreferences segment cache
             SharedPreferences segSp = appCtx.getSharedPreferences(PREF_SEG_CACHE, Context.MODE_PRIVATE);
             String segKey = pm.segmentCacheKey(imdbId);
             if (!forceRefresh && segSp.contains(segKey)) {
@@ -183,12 +257,16 @@ public class IntroSkipHelper {
                 return;
             }
 
-            // 3. Primary: IntroDB
+            // 3. Priority 2: Online APIs (IntroDB + merge TheIntroDB v4 if outro missing)
             List<SkipSegment> segments = fetchFromIntroDb(imdbId, pm);
+            if (segments.isEmpty() || !hasSegmentType(segments, "outro")) {
+                List<SkipSegment> v4Segs = fetchFromTheIntroDbV4(imdbId, pm);
+                mergeMissingSegments(segments, v4Segs);
+            }
 
-            // 4. Fallback: TheIntroDB
+            // 4. Priority 3: Offline fallback (segments.csv.gz)
             if (segments.isEmpty()) {
-                segments = fetchFromTheIntroDb(imdbId, pm);
+                segments = fetchFromOfflineCsv(appCtx, imdbId, pm);
             }
 
             if (!segments.isEmpty()) {
@@ -199,6 +277,24 @@ public class IntroSkipHelper {
             final List<SkipSegment> finalSegs = segments;
             MAIN.post(() -> cb.onSegmentsReady(finalId, finalSegs));
         });
+    }
+
+    private static boolean hasSegmentType(List<SkipSegment> list, String type) {
+        for (SkipSegment s : list) {
+            if (type.equals(s.type)) return true;
+        }
+        return false;
+    }
+
+    private static void mergeMissingSegments(List<SkipSegment> base, List<SkipSegment> extra) {
+        if (extra == null || extra.isEmpty()) return;
+        Set<String> existingTypes = new HashSet<>();
+        for (SkipSegment s : base) existingTypes.add(s.type);
+        for (SkipSegment s : extra) {
+            if (!existingTypes.contains(s.type)) {
+                base.add(s);
+            }
+        }
     }
 
     private static String resolveImdbId(Context ctx, ParsedMedia pm) {
@@ -289,12 +385,12 @@ public class IntroSkipHelper {
         return out;
     }
 
-    private static List<SkipSegment> fetchFromTheIntroDb(String imdbId, ParsedMedia pm) {
+    private static List<SkipSegment> fetchFromTheIntroDbV4(String imdbId, ParsedMedia pm) {
         List<SkipSegment> out = new ArrayList<>();
         try {
             String url = pm.isTv
-                    ? "https://api.theintrodb.org/v3/media?imdb_id=" + imdbId + "&season=" + pm.season + "&episode=" + pm.episode
-                    : "https://api.theintrodb.org/v3/media?imdb_id=" + imdbId;
+                    ? "https://api.theintrodb.org/v4/media?imdb_id=" + imdbId + "&season=" + pm.season + "&episode=" + pm.episode
+                    : "https://api.theintrodb.org/v4/media?imdb_id=" + imdbId;
             String body = httpGet(url);
             if (body == null) return out;
 
@@ -306,6 +402,67 @@ public class IntroSkipHelper {
         } catch (Exception ignored) {
         }
         return out;
+    }
+
+    private static List<SkipSegment> fetchFromOfflineCsv(Context ctx, String imdbId, ParsedMedia pm) {
+        List<SkipSegment> out = new ArrayList<>();
+        File file = new File(ctx.getFilesDir(), OFFLINE_DB_NAME);
+        if (!file.exists() || file.length() == 0) return out;
+
+        String targetPrefix = imdbId.toLowerCase(Locale.US) + ",";
+        int targetSeason = pm.isTv ? pm.season : 0;
+        int targetEpisode = pm.isTv ? pm.episode : 0;
+
+        try (BufferedReader br = new BufferedReader(
+                new InputStreamReader(new GZIPInputStream(new FileInputStream(file))), 16384)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.length() < targetPrefix.length()) continue;
+                if (!line.regionMatches(true, 0, targetPrefix, 0, targetPrefix.length())) continue;
+
+                // imdb_id,is_movie,season,episode,segment,start_ms,end_ms,...
+                String[] cols = line.split(",", -1);
+                if (cols.length < 7) continue;
+
+                int s = parseIntSafe(cols[2], -1);
+                int e = parseIntSafe(cols[3], -1);
+                if (s != targetSeason || e != targetEpisode) continue;
+
+                long startMs = parseLongSafe(cols[5], -1L);
+                long endMs = parseLongSafe(cols[6], -1L);
+                if (startMs < 0 || endMs <= startMs + 1500) continue;
+
+                String rawType = cols[4].trim().toLowerCase(Locale.US);
+                String type;
+                String label;
+                if ("intro".equals(rawType)) {
+                    type = "intro";
+                    label = "Skip Intro";
+                } else if ("recap".equals(rawType)) {
+                    type = "recap";
+                    label = "Skip Recap";
+                } else if ("outro".equals(rawType)) {
+                    type = "outro";
+                    label = "Skip Credits";
+                } else if ("post-credits".equals(rawType) || "post_credits".equals(rawType)) {
+                    type = "post_credits";
+                    label = "Skip Post-Credits";
+                } else {
+                    continue;
+                }
+                out.add(new SkipSegment(type, startMs, endMs, label));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static int parseIntSafe(String s, int def) {
+        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return def; }
+    }
+
+    private static long parseLongSafe(String s, long def) {
+        try { return Long.parseLong(s.trim()); } catch (Exception e) { return def; }
     }
 
     private static void parseSegmentNode(Object node, String type, String label, List<SkipSegment> out) {
