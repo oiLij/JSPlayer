@@ -23,7 +23,7 @@ public class SegmentBarDrawable extends Drawable {
     public SegmentBarDrawable(float density) {
         paint.setColor(Color.parseColor("#00E5FF"));
         paint.setStyle(Paint.Style.FILL);
-        this.barHeightPx = 4f * density;
+        this.barHeightPx = 6f * density;
     }
 
     public void update(List<IntroSkipHelper.SkipSegment> list, long totalDurationMs) {
