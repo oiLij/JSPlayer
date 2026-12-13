@@ -1564,17 +1564,17 @@ public class PlayerActivity extends Activity {
         return super.onKeyUp(keyCode, event);
     }
 
-    if (btnSkipSegment != null && btnSkipSegment.getVisibility() == View.VISIBLE
-            && (event.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_CENTER
-            || event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
-        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-            btnSkipSegment.performClick();
-        }
-        return true;
-    }
     
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (btnSkipSegment != null && btnSkipSegment.getVisibility() == View.VISIBLE
+                && (event.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                || event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                btnSkipSegment.performClick();
+            }
+            return true;
+        }
         if (btnSkipChapter != null && btnSkipChapter.getVisibility() == View.VISIBLE) {
             int code = event.getKeyCode();
             if (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER) {
@@ -1952,7 +1952,10 @@ public class PlayerActivity extends Activity {
                 false,
                 this::showDefaultLanguagesDialog));
         rows.add(new TvPlayerDrawer.RowItem(
-                "Set IMDb ID (Skip Intro)",
+                "Set IMDb ID (Skip Intro)",   
+                currentSkipImdbId.isEmpty() ? "Auto-detect or enter tt..." : "Current: " + currentSkipImdbId,
+                !currentSkipImdbId.isEmpty(),
+                this::showSetImdbIdDialog));
                 rows.add(new TvPlayerDrawer.RowItem(
                 "Update Offline Skip DB",
                 IntroSkipHelper.getOfflineDbStatus(this),
@@ -1965,9 +1968,6 @@ public class PlayerActivity extends Activity {
                         }
                     });
                 }));
-                currentSkipImdbId.isEmpty() ? "Auto-detect or enter tt..." : "Current: " + currentSkipImdbId,
-                !currentSkipImdbId.isEmpty(),
-                this::showSetImdbIdDialog));
         rows.add(TvPlayerDrawer.RowItem.divider("APP PREFERENCES"));
         rows.add(new TvPlayerDrawer.RowItem(
                 "Main Settings",
