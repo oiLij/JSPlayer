@@ -1059,16 +1059,30 @@ public class PlayerActivity extends Activity {
 
         btnSkipSegment = new SkipPillButton(this);
         btnSkipSegment.setVisibility(View.GONE);
-        btnSkipSegment.setOnClickListener(v -> {
+        btnSkipSegment.setTranslationZ(200f);
+
+        Runnable doSkipAction = () -> {
             if (activeSkipSegment != null && player != null) {
                 dismissedSkipSegments.add(activeSkipSegment.uniqueId());
                 long target = activeSkipSegment.endMs;
                 activeSkipSegment = null;
                 btnSkipSegment.hideAndReset();
                 player.seekTo(target);
+                player.setPlayWhenReady(true);
+                player.play();
             }
-        });
+        };
+
+        btnSkipSegment.setOnClickListener(v -> doSkipAction.run());
         btnSkipSegment.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                    || keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                    || keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                    doSkipAction.run();
+                }
+                return true; // Consume key so playerView never toggles pause
+            }
             if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
                     && keyCode == android.view.KeyEvent.KEYCODE_BACK) {
                 if (activeSkipSegment != null) {
@@ -1080,7 +1094,7 @@ public class PlayerActivity extends Activity {
             }
             return false;
         });
-
+        
         android.widget.FrameLayout.LayoutParams skipLp = new android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1550,6 +1564,15 @@ public class PlayerActivity extends Activity {
         return super.onKeyUp(keyCode, event);
     }
 
+    if (btnSkipSegment != null && btnSkipSegment.getVisibility() == View.VISIBLE
+            && (event.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            || event.getKeyCode() == android.view.KeyEvent.KEYCODE_ENTER)) {
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+            btnSkipSegment.performClick();
+        }
+        return true;
+    }
+    
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (btnSkipChapter != null && btnSkipChapter.getVisibility() == View.VISIBLE) {
@@ -1930,6 +1953,18 @@ public class PlayerActivity extends Activity {
                 this::showDefaultLanguagesDialog));
         rows.add(new TvPlayerDrawer.RowItem(
                 "Set IMDb ID (Skip Intro)",
+                rows.add(new TvPlayerDrawer.RowItem(
+                "Update Offline Skip DB",
+                IntroSkipHelper.getOfflineDbStatus(this),
+                false,
+                () -> {
+                    android.widget.Toast.makeText(this, "Downloading offline skip DB...", android.widget.Toast.LENGTH_SHORT).show();
+                    IntroSkipHelper.downloadOfflineDbAsync(this, (ok, msg) -> {
+                        if (!isFinishing() && !isDestroyed()) {
+                            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }));
                 currentSkipImdbId.isEmpty() ? "Auto-detect or enter tt..." : "Current: " + currentSkipImdbId,
                 !currentSkipImdbId.isEmpty(),
                 this::showSetImdbIdDialog));
@@ -6359,6 +6394,13 @@ private void restoreSavedAudioTrack() {
                             activeSkipSegment = null;
                             btnSkipSegment.hideAndReset();
                         });
+                        btnSkipSegment.bringToFront();
+                        btnSkipSegment.postDelayed(() -> {
+                            if (btnSkipSegment.getVisibility() == View.VISIBLE) {
+                                btnSkipSegment.bringToFront();
+                                btnSkipSegment.requestFocus();
+                            }
+                        }, 150);
                     }
                 } else if (btnSkipSegment.getVisibility() == View.VISIBLE) {
                     activeSkipSegment = null;
