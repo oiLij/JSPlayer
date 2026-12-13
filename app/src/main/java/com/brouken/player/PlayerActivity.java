@@ -4251,6 +4251,19 @@ private void restoreSavedAudioTrack() {
     private void checkChapterSkip() {
         if (player == null || !player.isPlaying() || activeChapters.isEmpty() || btnSkipChapter == null) return;
         long pos = player.getCurrentPosition();
+
+        // Guard: skip embedded MKV chapter button if liveSkipSegments covers this window
+        if ((btnSkipSegment != null && btnSkipSegment.getVisibility() == View.VISIBLE)) {
+            btnSkipChapter.setVisibility(View.GONE);
+            return;
+        }
+        for (IntroSkipHelper.SkipSegment seg : liveSkipSegments) {
+            if (Math.abs(pos - seg.startMs) <= 15000 || (pos >= seg.startMs && pos <= seg.endMs)) {
+                btnSkipChapter.setVisibility(View.GONE);
+                return;
+            }
+        }
+
         int idx = ChapterHelper.findChapterIndex(activeChapters, pos);
         if (idx < 0 || idx == lastShownSkipChapterIndex) return;
 
