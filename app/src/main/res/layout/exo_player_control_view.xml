@@ -77,55 +77,12 @@
       android:fontFamily="sans-serif-medium"
       android:visibility="gone" />
     
-  <!-- Timestamps directly above the full-width seekbar -->
-  <FrameLayout
-      android:id="@+id/osd_time_row"
-      android:layout_width="match_parent"
-      android:layout_height="wrap_content"
-      android:layout_gravity="bottom"
-      android:layout_marginStart="28dp"
-      android:layout_marginEnd="28dp"
-      android:layout_marginBottom="118dp"
-      android:layoutDirection="ltr">
-
-    <TextView
-        android:id="@+id/exo_position"
-        style="@style/ExoStyledControls.TimeText.Position"
-        android:layout_gravity="start"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp" />
-
-    <TextView
-        android:id="@+id/exo_duration"
-        style="@style/ExoStyledControls.TimeText.Duration"
-        android:layout_gravity="end"
-        android:textColor="#CCFFFFFF"
-        android:textSize="14sp" />
-  </FrameLayout>
-    
 <LinearLayout
       android:id="@+id/exo_time"
       android:layout_width="0dp"
       android:layout_height="0dp"
       android:visibility="gone" />
 
-  <com.brouken.player.CustomDefaultTimeBar android:id="@+id/exo_progress"
-      android:layout_width="match_parent"
-      android:layout_height="26dp"
-      android:layout_gravity="bottom"
-      android:layout_marginStart="24dp"
-      android:layout_marginEnd="24dp"
-      android:layout_marginBottom="92dp"
-      app:bar_height="4dp"
-      app:bar_gravity="center"
-      app:touch_target_height="26dp"
-      app:played_color="#00E5FF"
-      app:scrubber_color="#FFFFFF"
-      app:buffered_color="#55FFFFFF"
-      app:unplayed_color="#33FFFFFF"
-      app:scrubber_enabled_size="14dp"
-      app:scrubber_dragged_size="18dp"
-      app:ad_marker_width="@dimen/marker_width"/>
     
 <FrameLayout android:id="@+id/exo_bottom_bar"
       android:layout_width="match_parent"
@@ -140,6 +97,62 @@
       android:paddingStart="16dp"
       android:paddingEnd="16dp"
       android:layoutDirection="ltr">
+
+  <!-- Full-Width Frosted Glass Seekbar Row (Inline Timestamps + Thick Track) -->
+  <LinearLayout
+      android:id="@+id/osd_seekbar_container"
+      android:layout_width="match_parent"
+      android:layout_height="38dp"
+      android:layout_gravity="bottom"
+      android:layout_marginStart="20dp"
+      android:layout_marginEnd="20dp"
+      android:layout_marginBottom="90dp"
+      android:background="@drawable/osd_seekbar_glass_bg"
+      android:elevation="6dp"
+      android:gravity="center_vertical"
+      android:layoutDirection="ltr"
+      android:orientation="horizontal"
+      android:paddingStart="16dp"
+      android:paddingEnd="16dp">
+
+    <TextView
+        android:id="@+id/exo_position"
+        style="@style/ExoStyledControls.TimeText.Position"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:padding="0dp"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp" />
+
+    <com.brouken.player.CustomDefaultTimeBar
+        android:id="@+id/exo_progress"
+        android:layout_width="0dp"
+        android:layout_height="30dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_weight="1"
+        app:ad_marker_width="@dimen/marker_width"
+        app:bar_gravity="center"
+        app:bar_height="6dp"
+        app:buffered_color="#66FFFFFF"
+        app:played_color="#00E5FF"
+        app:scrubber_color="#FFFFFF"
+        app:scrubber_dragged_size="18dp"
+        app:scrubber_enabled_size="14dp"
+        app:touch_target_height="30dp"
+        app:unplayed_color="#38FFFFFF" />
+
+    <TextView
+        android:id="@+id/exo_duration"
+        style="@style/ExoStyledControls.TimeText.Duration"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:padding="0dp"
+        android:textColor="#CCFFFFFF"
+        android:textSize="13sp" />
+  </LinearLayout>
 
     <LinearLayout
         android:id="@+id/bottom_left_controls"
