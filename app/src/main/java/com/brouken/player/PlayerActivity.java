@@ -820,9 +820,14 @@ public class PlayerActivity extends Activity {
                 Utils.setViewParams(findViewById(R.id.exo_bottom_bar), paddingLeft, 0, paddingRight, bottomBarPaddingBottom,
                         marginLeft, 0, marginRight, 0);
 
-                Utils.setViewParams(findViewById(R.id.exo_progress), windowInsets.getSystemWindowInsetLeft(), 0, windowInsets.getSystemWindowInsetRight(), 0,
-                        0, 0, 0, getResources().getDimensionPixelSize(R.dimen.exo_styled_progress_margin_bottom) + progressBarMarginBottom);
-
+                View seekTarget = findViewById(R.id.osd_seekbar_container);
+                if (seekTarget == null) seekTarget = findViewById(R.id.exo_progress);
+                if (seekTarget != null) {
+                    int sideMargin = Math.max(marginLeft, (int) (20 * getResources().getDisplayMetrics().density));
+                    int bottomMargin = (int) (90 * getResources().getDisplayMetrics().density) + progressBarMarginBottom;
+                    Utils.setViewParams(seekTarget, seekTarget.getPaddingLeft(), 0, seekTarget.getPaddingRight(), 0,
+                            sideMargin, 0, sideMargin, bottomMargin);
+                }
                 Utils.setViewMargins(findViewById(R.id.exo_error_message), 0, windowInsets.getSystemWindowInsetTop() / 2, 0, getResources().getDimensionPixelSize(R.dimen.exo_error_message_margin_bottom) + windowInsets.getSystemWindowInsetBottom() / 2);
 
                 windowInsets.consumeSystemWindowInsets();
