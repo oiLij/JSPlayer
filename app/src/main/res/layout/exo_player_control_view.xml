@@ -98,8 +98,8 @@
       android:paddingEnd="16dp"
       android:layoutDirection="ltr">
 
-  <!-- Full-Width Frosted Glass Seekbar Row (Inline Timestamps + Thick Track) -->
-  <LinearLayout
+  <!-- Full-Width Frosted Glass Seekbar Row (FrameLayout keeps FrameLayout.LayoutParams for Utils.setViewMargins) -->
+  <FrameLayout
       android:id="@+id/osd_seekbar_container"
       android:layout_width="match_parent"
       android:layout_height="38dp"
@@ -109,29 +109,28 @@
       android:layout_marginBottom="90dp"
       android:background="@drawable/osd_seekbar_glass_bg"
       android:elevation="6dp"
-      android:gravity="center_vertical"
       android:layoutDirection="ltr"
-      android:orientation="horizontal"
       android:paddingStart="16dp"
       android:paddingEnd="16dp">
 
     <TextView
         android:id="@+id/exo_position"
         style="@style/ExoStyledControls.TimeText.Position"
-        android:layout_width="wrap_content"
+        android:layout_width="58dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:layout_gravity="center_vertical|start"
+        android:gravity="center_vertical|start"
         android:padding="0dp"
         android:textColor="#FFFFFF"
         android:textSize="13sp" />
 
     <com.brouken.player.CustomDefaultTimeBar
         android:id="@+id/exo_progress"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="30dp"
-        android:layout_marginStart="10dp"
-        android:layout_marginEnd="10dp"
-        android:layout_weight="1"
+        android:layout_gravity="center_vertical"
+        android:layout_marginStart="64dp"
+        android:layout_marginEnd="64dp"
         app:ad_marker_width="@dimen/marker_width"
         app:bar_gravity="center"
         app:bar_height="6dp"
@@ -146,14 +145,15 @@
     <TextView
         android:id="@+id/exo_duration"
         style="@style/ExoStyledControls.TimeText.Duration"
-        android:layout_width="wrap_content"
+        android:layout_width="58dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:layout_gravity="center_vertical|end"
+        android:gravity="center_vertical|end"
         android:padding="0dp"
         android:textColor="#CCFFFFFF"
         android:textSize="13sp" />
-  </LinearLayout>
-
+  </FrameLayout>
+    
     <LinearLayout
         android:id="@+id/bottom_left_controls"
         android:layout_width="wrap_content"
