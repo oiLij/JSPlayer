@@ -824,7 +824,7 @@ public class PlayerActivity extends Activity {
                 if (seekTarget == null) seekTarget = findViewById(R.id.exo_progress);
                 if (seekTarget != null) {
                     int sideMargin = Math.max(marginLeft, (int) (20 * getResources().getDisplayMetrics().density));
-                    int bottomMargin = (int) (90 * getResources().getDisplayMetrics().density) + progressBarMarginBottom;
+                    int bottomMargin = (int) (70 * getResources().getDisplayMetrics().density) + progressBarMarginBottom;
                     Utils.setViewParams(seekTarget, seekTarget.getPaddingLeft(), 0, seekTarget.getPaddingRight(), 0,
                             sideMargin, 0, sideMargin, bottomMargin);
                 }
