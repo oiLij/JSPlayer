@@ -386,7 +386,7 @@ public class TvHomeActivity extends Activity {
         if (hist.isEmpty()) {
             list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "No recently played files yet.", null, null, null, 0, null, null, null, false));
         } else {
-            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "WATCH HISTORY (" + hist.size() + " • LONG-PRESS TO REMOVE)", null, null, null, 0, null, null, null, false));
+            list.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_HEADER, "WATCH HISTORY (" + hist.size() + " • LONG-PRESS TO OPEN FOLDER)", null, null, null, 0, null, null, null, false));
             for (HistoryEntry e : hist) {
                 String label = e.timeLabel != null ? (OsdBadgeHelper.cleanTitle(e.title) + "  •  " + e.timeLabel) : OsdBadgeHelper.cleanTitle(e.title);
                 list.add(new NetworkBrowser.NetItem(TYPE_HISTORY_ITEM, label, null, null, null, 0, null, null, e.url, false));
@@ -394,6 +394,74 @@ public class TvHomeActivity extends Activity {
             list.add(new NetworkBrowser.NetItem(TYPE_CLEAR_HISTORY, "Clear All Watch History", null, null, null, 0, null, null, null, false));
         }
         adapter.setItems(list);
+    }
+
+    private void openParentDirectoryForRecent(String url) {
+        if (url == null || url.trim().isEmpty()) {
+            Toast.makeText(this, "No parent directory available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            android.net.Uri uri = android.net.Uri.parse(url);
+            String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(java.util.Locale.US) : "";
+            if ("smb".equals(scheme) || "ftp".equals(scheme) || "ftps".equals(scheme)) {
+                String protocol = "smb".equals(scheme) ? "smb" : "ftp";
+                String host = uri.getHost();
+                if (host == null || host.isEmpty()) {
+                    Toast.makeText(this, "No navigable parent directory for this item", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                int port = uri.getPort() > 0 ? uri.getPort() : ("smb".equals(protocol) ? 445 : 21);
+                String user = "";
+                String pass = "";
+                String userInfo = uri.getUserInfo();
+                if (userInfo != null && !userInfo.isEmpty()) {
+                    int colon = userInfo.indexOf(':');
+                    if (colon >= 0) {
+                        user = android.net.Uri.decode(userInfo.substring(0, colon));
+                        pass = android.net.Uri.decode(userInfo.substring(colon + 1));
+                    } else {
+                        user = android.net.Uri.decode(userInfo);
+                    }
+                } else {
+                    for (NetworkBrowser.NetItem saved : NetworkBrowser.getSavedServers(this)) {
+                        if (protocol.equals(saved.protocol) && host.equalsIgnoreCase(saved.host)) {
+                            user = saved.user != null ? saved.user : "";
+                            pass = saved.pass != null ? saved.pass : "";
+                            if (uri.getPort() <= 0 && saved.port > 0) port = saved.port;
+                            break;
+                        }
+                    }
+                }
+                String path = uri.getPath() != null ? uri.getPath() : "/";
+                int lastSlash = path.lastIndexOf('/');
+                String parentPath = lastSlash > 0 ? path.substring(0, lastSlash) : "/";
+                String parentTitle = parentPath.equals("/") ? host : parentPath.substring(parentPath.lastIndexOf('/') + 1);
+                int serverType = "smb".equals(protocol) ? NetworkBrowser.TYPE_SMB_SERVER : NetworkBrowser.TYPE_FTP_SERVER;
+                NetworkBrowser.NetItem srv = new NetworkBrowser.NetItem(
+                        serverType, parentTitle, "0", protocol, host, port, user, pass, parentPath, false);
+                pathStack.clear();
+                titleStack.clear();
+                openFolder(srv, parentPath, parentTitle, true);
+            } else if ("file".equals(scheme) || (scheme.isEmpty() && url.startsWith("/"))) {
+                String filePath = "file".equals(scheme) ? uri.getPath() : url;
+                if (filePath != null) {
+                    java.io.File parent = new java.io.File(filePath).getParentFile();
+                    if (parent != null) {
+                        Intent intent = new Intent(TvHomeActivity.this, PlayerActivity.class);
+                        intent.setData(android.net.Uri.fromFile(parent));
+                        Toast.makeText(this, "Opening " + parent.getAbsolutePath(), Toast.LENGTH_SHORT).show();
+                        startActivity(intent);
+                        return;
+                    }
+                }
+                Toast.makeText(this, "No parent directory available", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "No navigable parent directory for this stream", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "No navigable parent directory for this item", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openFolder(NetworkBrowser.NetItem server, String pathOrId, String title, boolean push) {
@@ -999,10 +1067,7 @@ public class TvHomeActivity extends Activity {
                 });
             } else if (item.type == TYPE_HISTORY_ITEM) {
                 row.setOnLongClickListener(v -> {
-                    List<HistoryEntry> hist = loadHistory();
-                    hist.removeIf(h -> item.path != null && item.path.equals(h.url));
-                    writeHistory(hist);
-                    refreshCurrentTab();
+                    openParentDirectoryForRecent(item.path);
                     return true;
                 });
             } else {
