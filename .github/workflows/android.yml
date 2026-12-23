@@ -1,6 +1,10 @@
 name: Build JSPlayer TV (armeabi-v7a)
 
 on:
+  push:
+    branches-ignore:
+      - main
+      - custom-tv
   workflow_dispatch:
 
 jobs:
@@ -29,3 +33,4 @@ jobs:
         with:
           name: JSPlayer-armeabi-v7a
           path: app/build/outputs/apk/latestUniversal/debug/*.apk
+          archive: false
