@@ -266,6 +266,13 @@ public class IntroSkipHelper {
             // 3b. AniSkip v2 fallback for anime when IntroDB + TheIntroDB v4 return empty
             if (segments.isEmpty() && pm.episode > 0 && pm.cleanTitle != null && !pm.cleanTitle.isEmpty()) {
                 segments = fetchAniSkipSegments(pm.cleanTitle, pm.episode);
+                if (lastAniSkipMalId != null && !lastAniSkipMalId.isEmpty()) {
+                    imdbId = "MAL:" + lastAniSkipMalId;
+                    final String toastMsg = "AniSkip: MAL " + lastAniSkipMalId + " (" + segments.size() + " segs)";
+                    MAIN.post(() -> android.widget.Toast.makeText(appCtx, toastMsg, android.widget.Toast.LENGTH_SHORT).show());
+                } else {
+                    MAIN.post(() -> android.widget.Toast.makeText(appCtx, "AniSkip: not found", android.widget.Toast.LENGTH_SHORT).show());
+                }
             }
             
             // 4. Priority 3: Offline fallback (segments.csv.gz)
@@ -408,12 +415,22 @@ public class IntroSkipHelper {
         return out;
     }
 
+    private static volatile String lastAniSkipMalId;
+
     private static List<SkipSegment> fetchAniSkipSegments(String cleanTitle, int episode) {
+        lastAniSkipMalId = null;
         List<SkipSegment> out = new ArrayList<>();
         if (cleanTitle == null || cleanTitle.trim().isEmpty() || episode <= 0) return out;
         try {
+            String queryTitle = cleanTitle.trim()
+                    .replaceAll("(?i)[\\s._-]*\\b(S\\d{1,2}(?:E\\d{1,3})?|E\\d{1,4}|Ep(?:isode)?\\s*\\d{1,4}|Season\\s*\\d{1,2})\\b.*$", "")
+                    .replaceAll("(?i)[\\s._-]*\\b(1080p|720p|2160p|480p|4k|x264|x265|hevc|h264|h265|aac|flac|dts|web-?dl|webrip|bluray|bdrip|dvdrip|remux|10bit|hdr|dual[\\s._-]?audio|multi[\\s._-]?audio|sub|dub|eng|jpn|raw|amzn|nf|crunchyroll|cr)\\b.*$", "")
+                    .replaceAll("[._]+", " ")
+                    .replaceAll("\\s+", " ")
+                    .trim();
+            if (queryTitle.isEmpty()) queryTitle = cleanTitle.trim();
             String jikanUrl = "https://api.jikan.moe/v4/anime?q="
-                    + URLEncoder.encode(cleanTitle.trim(), "UTF-8") + "&limit=1";
+                    + URLEncoder.encode(queryTitle, "UTF-8") + "&limit=1";
             String jikanBody = httpGet(jikanUrl);
             if (jikanBody == null) return out;
 
@@ -422,6 +439,7 @@ public class IntroSkipHelper {
             JSONObject first = data.optJSONObject(0);
             int malId = first != null ? first.optInt("mal_id", -1) : -1;
             if (malId <= 0) return out;
+            lastAniSkipMalId = String.valueOf(malId);
 
             String skipUrl = "https://api.aniskip.com/v2/skip-times/" + malId + "/" + episode
                     + "?types[]=op&types[]=ed&types[]=recap&episodeLength=0";
