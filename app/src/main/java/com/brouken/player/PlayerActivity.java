@@ -533,6 +533,9 @@ public class PlayerActivity extends Activity {
 
         if ("com.brouken.player.action.SHORTCUT_VIDEOS".equals(action)) {
             openFile(Utils.getMoviesFolderUri());
+            } else if (Intent.ACTION_SEND.equals(action) && launchIntent.hasExtra(Intent.EXTRA_STREAM)) {
+            final Uri streamUri = launchIntent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (streamUri != null) { mPrefs.updateMedia(this, streamUri, type); focusPlay = true; }
         } else if (Intent.ACTION_SEND.equals(action) && "text/plain".equals(type)) {
             String text = launchIntent.getStringExtra(Intent.EXTRA_TEXT);
             if (text != null) {
@@ -1387,6 +1390,7 @@ public class PlayerActivity extends Activity {
                 }
                 focusPlay = true;
                 initializePlayer();
+                } else if (Intent.ACTION_SEND.equals(action) && intent.hasExtra(Intent.EXTRA_STREAM)) { final Uri streamUri = intent.getParcelableExtra(Intent.EXTRA_STREAM); if (streamUri != null) { mPrefs.updateMedia(this, streamUri, type); focusPlay = true; initializePlayer(); }
             } else if (Intent.ACTION_SEND.equals(action) && "text/plain".equals(type)) {
                 String text = intent.getStringExtra(Intent.EXTRA_TEXT);
                 if (text != null) {
