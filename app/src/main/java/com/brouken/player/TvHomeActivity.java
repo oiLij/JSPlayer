@@ -478,7 +478,28 @@ public class TvHomeActivity extends Activity {
         }
         tvHeader.setText("Loading " + title + "...");
 
-        if ("dlna".equals(server.protocol)) {
+        if ("local".equals(server.protocol)) {
+            List<NetworkBrowser.NetItem> out = new ArrayList<>();
+            java.io.File dir = new java.io.File(pathOrId);
+            java.io.File[] children = dir.listFiles();
+            if (children != null) {
+                for (java.io.File f : children) {
+                    String name = f.getName();
+                    if (name == null || name.startsWith(".")) continue;
+                    if (f.isDirectory()) {
+                        out.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_FOLDER, name, f.getAbsolutePath(), "local", null, 0, "", "", f.getAbsolutePath(), false));
+                    } else if (f.isFile()) {
+                        String lower = name.toLowerCase(Locale.ROOT);
+                        if (lower.endsWith(".mkv") || lower.endsWith(".mp4") || lower.endsWith(".avi") || lower.endsWith(".mov") || lower.endsWith(".webm") || lower.endsWith(".ts") || lower.endsWith(".m4v") || lower.endsWith(".wmv") || lower.endsWith(".flv") || lower.endsWith(".mpg") || lower.endsWith(".mpeg") || lower.endsWith(".3gp")) {
+                            out.add(new NetworkBrowser.NetItem(NetworkBrowser.TYPE_MEDIA, name, f.getAbsolutePath(), "local", null, 0, "", "", Uri.fromFile(f).toString(), false));
+                        }
+                    }
+                }
+            }
+            rawFolderItems = out;
+            tvHeader.setText(title + " (" + out.size() + ")");
+            renderSortedFolder();
+        } else if ("dlna".equals(server.protocol)) {
             DlnaBrowser.browse(server.path, pathOrId, items -> {
                 List<NetworkBrowser.NetItem> out = new ArrayList<>();
                 for (DlnaBrowser.DlnaItem d : items) {
@@ -988,7 +1009,10 @@ public class TvHomeActivity extends Activity {
                             }
                             break;
                         }
-                        startActivity(new Intent(TvHomeActivity.this, PlayerActivity.class));
+                        NetworkBrowser.NetItem localRoot = new NetworkBrowser.NetItem(TYPE_SOURCE_LOCAL, "Local Storage", "0", "local", null, 0, "", "", Environment.getExternalStorageDirectory().getAbsolutePath(), false);
+                        pathStack.clear();
+                        titleStack.clear();
+                        openFolder(localRoot, Environment.getExternalStorageDirectory().getAbsolutePath(), "Local Storage", true);
                         break;
                     case TYPE_SOURCE_NETWORK:
                         showTab(TAB_NETWORK);
