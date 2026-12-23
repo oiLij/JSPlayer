@@ -263,7 +263,11 @@ public class IntroSkipHelper {
                 List<SkipSegment> v4Segs = fetchFromTheIntroDbV4(imdbId, pm);
                 mergeMissingSegments(segments, v4Segs);
             }
-
+            // 3b. AniSkip v2 fallback for anime when IntroDB + TheIntroDB v4 return empty
+            if (segments.isEmpty() && pm.episode > 0 && pm.cleanTitle != null && !pm.cleanTitle.isEmpty()) {
+                segments = fetchAniSkipSegments(pm.cleanTitle, pm.episode);
+            }
+            
             // 4. Priority 3: Offline fallback (segments.csv.gz)
             if (segments.isEmpty()) {
                 segments = fetchFromOfflineCsv(appCtx, imdbId, pm);
@@ -399,6 +403,63 @@ public class IntroSkipHelper {
             parseSegmentNode(root.opt("intro"), "intro", "Skip Intro", out);
             parseSegmentNode(root.opt("credits"), "outro", "Skip Credits", out);
             parseSegmentNode(root.opt("preview"), "post_credits", "Skip Preview", out);
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static List<SkipSegment> fetchAniSkipSegments(String cleanTitle, int episode) {
+        List<SkipSegment> out = new ArrayList<>();
+        if (cleanTitle == null || cleanTitle.trim().isEmpty() || episode <= 0) return out;
+        try {
+            String jikanUrl = "https://api.jikan.moe/v4/anime?q="
+                    + URLEncoder.encode(cleanTitle.trim(), "UTF-8") + "&limit=1";
+            String jikanBody = httpGet(jikanUrl);
+            if (jikanBody == null) return out;
+
+            JSONArray data = new JSONObject(jikanBody).optJSONArray("data");
+            if (data == null || data.length() == 0) return out;
+            JSONObject first = data.optJSONObject(0);
+            int malId = first != null ? first.optInt("mal_id", -1) : -1;
+            if (malId <= 0) return out;
+
+            String skipUrl = "https://api.aniskip.com/v2/skip-times/" + malId + "/" + episode
+                    + "?types[]=op&types[]=ed&types[]=recap&episodeLength=0";
+            String skipBody = httpGet(skipUrl);
+            if (skipBody == null) return out;
+
+            JSONObject root = new JSONObject(skipBody);
+            if (!root.optBoolean("found", false)) return out;
+            JSONArray results = root.optJSONArray("results");
+            if (results == null) return out;
+
+            for (int i = 0; i < results.length(); i++) {
+                JSONObject o = results.optJSONObject(i);
+                if (o == null) continue;
+                String skipType = o.optString("skipType", "").toLowerCase(Locale.US);
+                JSONObject interval = o.optJSONObject("interval");
+                if (interval == null) continue;
+
+                long startMs = Math.round(interval.optDouble("startTime", -1.0) * 1000.0);
+                long endMs = Math.round(interval.optDouble("endTime", -1.0) * 1000.0);
+                if (startMs < 0 || endMs <= startMs + 1500) continue;
+
+                String type;
+                String label;
+                if ("op".equals(skipType)) {
+                    type = "intro";
+                    label = "Skip Intro";
+                } else if ("ed".equals(skipType)) {
+                    type = "outro";
+                    label = "Skip Credits";
+                } else if ("recap".equals(skipType)) {
+                    type = "recap";
+                    label = "Skip Recap";
+                } else {
+                    continue;
+                }
+                out.add(new SkipSegment(type, startMs, endMs, label));
+            }
         } catch (Exception ignored) {
         }
         return out;
