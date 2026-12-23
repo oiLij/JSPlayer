@@ -4306,7 +4306,7 @@ private void restoreSavedAudioTrack() {
         ChapterHelper.ChapterItem ch = activeChapters.get(idx);
         String label = isLast && player.hasNextMediaItem() ? "Next Episode" : "Skip " + ch.title;
 
-        btnSkipChapter.showWithCountdown(label, 5000L, () -> btnSkipChapter.hideAndReset());
+        btnSkipChapter.showWithCountdown(label, 4000L, () -> btnSkipChapter.hideAndReset());
         btnSkipChapter.setVisibility(View.VISIBLE);
         btnSkipChapter.bringToFront();
         btnSkipChapter.requestFocus();
@@ -6406,7 +6406,7 @@ private void restoreSavedAudioTrack() {
                     activeSkipSegment = match;
                     if (newlyShown || btnSkipSegment.getVisibility() != View.VISIBLE) {
                         final IntroSkipHelper.SkipSegment segToHide = match;
-                        btnSkipSegment.setAccentColor(0xFF00E5FF); btnSkipSegment.showWithCountdown(match.label, 6000L, () -> {
+                        btnSkipSegment.setAccentColor(0xFF00E5FF); btnSkipSegment.showWithCountdown(match.label, 4000L, () -> {
                             // Auto-dismiss after 5s ring finishes (swap to btnSkipSegment.performClick() to auto-skip)
                             dismissedSkipSegments.add(segToHide.uniqueId());
                             activeSkipSegment = null;
