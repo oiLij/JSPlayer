@@ -23,6 +23,13 @@ public class SkipPillButton extends LinearLayout {
     private final GradientDrawable bgNormal;
     private final GradientDrawable bgFocused;
     private ValueAnimator ringAnimator;
+    private int accentColor = 0xFF00E5FF;
+
+    public void setAccentColor(int color) {
+        this.accentColor = color;
+        if (ringPaint != null) ringPaint.setColor(color);
+        invalidate();
+    }
 
     public SkipPillButton(Context ctx) {
         super(ctx);
