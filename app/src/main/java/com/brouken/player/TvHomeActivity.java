@@ -6,6 +6,9 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -975,6 +978,16 @@ public class TvHomeActivity extends Activity {
             row.setOnClickListener(v -> {
                 switch (item.type) {
                     case TYPE_SOURCE_LOCAL:
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                            try {
+                                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                                intent.setData(Uri.parse("package:" + getPackageName()));
+                                startActivity(intent);
+                                } catch (Exception e) {
+                                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                            }
+                            break;
+                        }
                         startActivity(new Intent(TvHomeActivity.this, PlayerActivity.class));
                         break;
                     case TYPE_SOURCE_NETWORK:
