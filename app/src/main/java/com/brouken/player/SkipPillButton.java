@@ -27,7 +27,10 @@ public class SkipPillButton extends LinearLayout {
 
     public void setAccentColor(int color) {
         this.accentColor = color;
-        if (ringPaint != null) ringPaint.setColor(color);
+        if (ringView != null) {
+            ringView.arcPaint.setColor(color);
+            ringView.invalidate();
+        }
         invalidate();
     }
 
@@ -105,7 +108,7 @@ public class SkipPillButton extends LinearLayout {
         }
     }
 
-    private static class RingIconView extends View {
+    private class RingIconView extends View {
         private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -122,7 +125,7 @@ public class SkipPillButton extends LinearLayout {
             arcPaint.setStyle(Paint.Style.STROKE);
             arcPaint.setStrokeWidth(2.6f * d);
             arcPaint.setStrokeCap(Paint.Cap.ROUND);
-            arcPaint.setColor(Color.parseColor("#00E5FF"));
+            arcPaint.setColor(accentColor);
 
             textPaint.setColor(Color.WHITE);
             textPaint.setTextSize(13f * d);
@@ -140,6 +143,7 @@ public class SkipPillButton extends LinearLayout {
             float pad = arcPaint.getStrokeWidth();
             oval.set(pad, pad, getWidth() - pad, getHeight() - pad);
             c.drawOval(oval, trackPaint);
+            arcPaint.setColor(accentColor);
             c.drawArc(oval, -90f, sweepAngle, false, arcPaint);
             float cy = getHeight() / 2f - (textPaint.descent() + textPaint.ascent()) / 2f;
             c.drawText("»", getWidth() / 2f, cy, textPaint);
